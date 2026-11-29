@@ -31,6 +31,32 @@ Dazu Statistik (Heatmap, Felder, Average, Doppelquote …), Konten per Google od
 | `firestore.rules` | Sicherheitsregeln für die Datenbank (in Firebase einfügen) |
 | `test/` | `npm test`: Regeln, Erkennung, Pfeile ziehen, Online, Turniere, Kopplung, 2 Kameras, Anmeldung, Lernpfad, Sprachbefehle |
 
+## Neu in Version 2.4 – genauere Pfeilerkennung
+
+Gemessen auf einem neuen, realistischen Prüfstand (`npm run bench2`: Handy-Video mit halber Farbauflösung, echte
+Spitzen-Form, Schatten, mehrere Pfeil-Sets, 5 Kamera-Aufbauten, ~400 Würfe, viele davon knapp an Drähten):
+Feld richtig **92 %** (v2.3: 56 %), mittlerer Fehler (Median) **0,9 mm** (v2.3: 9,5 mm), Fehler über 1 cm: 2 % (v2.3: 49 %).
+Ohne Schatten (Ringlicht): Feld richtig 94 % statt 90 %, Median 0,75 mm statt 1,3 mm.
+
+- **Kalibrierung lag ein halbes Pixel daneben** (Rechenfehler bei der Übergabe der gefundenen Scheibe) – je nach Aufbau
+  0,3–0,8 mm Versatz bei *jedem* Wurf. Behoben; dazu neue Feinanpassung über die Ringkanten (Doppel, Triple, Bull,
+  Grenzen rot|grün): Kalibrierung jetzt auf ~0,1 mm genau. Alte gespeicherte Kalibrierungen werden beim Start einmal
+  frisch nachgemessen.
+- **Schatten** des Pfeils werden erkannt (dunkler, aber gleiche Farbe) und nicht mehr als Pfeil gezählt – vorher lief die
+  Spitze bei Deckenlicht in den Schatten hinein (Fehler bis mehrere cm).
+- **Pfeilachse über die dünnen Teile** (Spitze, Barrel, Schaft) bestimmt statt über den ganzen Fleck: ein großer oder
+  seitlich gesehener Flight zieht die Richtung nicht mehr weg; getrennte Teile eines Pfeils werden zuverlässig zusammengefasst.
+- **Spitzen-Ende genauer:** feinere, an das Bildrauschen angepasste Schwellen; das Ende wird per Modell (scharf/stumpf,
+  leicht unscharf) bestimmt; Hintergrundwechsel (z. B. Triple-Ring → helles Feld) verkürzen die Spitze nicht mehr.
+- **Spitzen-Zylinder:** Sichtbar ist das Ende des ~2 mm dicken Spitzen-Schafts – es reicht im Bild ~1 mm über die
+  Einstichstelle hinaus. Gewertet wird jetzt die Mitte (Einstichstelle).
+- **Pfeil hinter/auf einem anderen Pfeil** (Gruppierung in T20/T19): Die Suche läuft durch ältere Pfeile hindurch; ist die
+  Spitze verdeckt, wird sie aus der gelernten Pfeillänge geschätzt (statt mitten am Schaft zu landen).
+- **Hochformat:** Die erwartete Brennweite wurde über die kurze Bildseite berechnet (~1,8x zu klein). Dadurch stimmte die
+  vorhergesagte Pfeilrichtung/-länge nicht, erste Würfe wurden teils als „zu lang“ verworfen. Behoben.
+- Gelernte Pfeilrichtung sicherer: keine Vorhersagen weit außerhalb der beobachteten Richtungen; eine sehr eindeutige
+  Pfeilform hat Vorrang vor einer noch jungen gelernten Richtung.
+
 ## Neu in Version 2.3
 
 - **Pfeilspitze richtig erkennen, auch wenn die Kamera weiter weg steht:** Die App hat aus der Kalibrierung berechnet, in welche Richtung ein Pfeil im Bild aus der Scheibe ragt. Bei einem Handy, das weiter weg und nur leicht schräg steht, ging das schief, in Teilen der Scheibe sogar genau verkehrt herum. Dann wurde der **Flight für die Spitze** gehalten und z. B. „18“ statt „1“ gelesen. Jetzt gilt:

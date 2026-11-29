@@ -136,6 +136,96 @@
     return { o, d };
   }
 
+  // Fehlerfunktion (Abramowitz/Stegun 7.1.26, Fehler < 1,5e-7)
+  function erf(x) {
+    const sg = x < 0 ? -1 : 1; x = Math.abs(x);
+    const t = 1 / (1 + 0.3275911 * x);
+    const y = 1 - ((((1.061405429 * t - 1.453152027) * t + 1.421413741) * t - 0.284496736) * t + 0.254829592) * t * Math.exp(-x * x);
+    return sg * y;
+  }
+
+  // Gewicht je Pixel: dünne Strukturen (Spitze, Barrel, Schaft) zählen viel, flächige (Flight) wenig.
+  // Maß = Anzahl gesetzter Nachbarn im 5x5-Fenster.
+  function thinWeights(pix, w, h, mem) {
+    for (const p of pix) mem[p] = 1;
+    const wt = new Float32Array(pix.length);
+    for (let k = 0; k < pix.length; k++) {
+      const p = pix[k], x = p % w, y = (p / w) | 0;
+      let c = 0;
+      for (let yy = Math.max(0, y - 2); yy <= Math.min(h - 1, y + 2); yy++) { const o = yy * w; for (let xx = Math.max(0, x - 2); xx <= Math.min(w - 1, x + 2); xx++) c += mem[o + xx]; }
+      wt[k] = 1 / Math.max(3, c);
+    }
+    for (const p of pix) mem[p] = 0;
+    return wt;
+  }
+
+  // Pfeilachse als Gerade mit der größten Unterstützung durch dünne Strukturen (Hough), nur Geraden durch den
+  // Startfleck (die ersten nSeed Pixel). Ein großer Flight-Fleck kann die Richtung so nicht verfälschen.
+  // pref (optional): erwartete Richtung (gelernt) – Geraden quer dazu zählen weniger (z. B. ein von der Seite gesehener
+  // Flight ist länglich, aber quer zum Pfeil)
+  function houghAxis(pix, nSeed, w, h, mem, pref) {
+    const n = pix.length;
+    if (n < 4) return null;
+    const wt = thinWeights(pix, w, h, mem);
+    let cx = 0, cy = 0;
+    for (const p of pix) { cx += p % w; cy += (p / w) | 0; }
+    cx /= n; cy /= n;
+    let R = 1;
+    for (const p of pix) R = Math.max(R, Math.hypot((p % w) - cx, ((p / w) | 0) - cy));
+    const NA = 120, BIN = 1.5, NB = 2 * Math.ceil(R / BIN) + 3, OFF = (NB - 1) / 2;
+    const A = new Float32Array(NA * NB), S = new Float32Array(NA * NB);
+    const cs = new Float32Array(NA), sn = new Float32Array(NA);
+    for (let a = 0; a < NA; a++) { const th = (a * Math.PI) / NA; cs[a] = Math.cos(th); sn[a] = Math.sin(th); }
+    for (let k = 0; k < n; k++) {
+      const p = pix[k], x = (p % w) - cx, y = ((p / w) | 0) - cy, wk = wt[k], seed = k < nSeed;
+      for (let a = 0; a < NA; a++) {
+        const b = Math.round((-x * sn[a] + y * cs[a]) / BIN + OFF), j = a * NB + b;
+        A[j] += wk;
+        if (seed) S[j] += 1;
+      }
+    }
+    let best = -1, ba = 0, bb = 0;
+    const minSeed = Math.min(3, nSeed);
+    for (let a = 0; a < NA; a++) {
+      const c = pref ? cs[a] * pref[0] + sn[a] * pref[1] : 1, pf = pref ? 0.55 + 0.45 * c * c : 1;
+      for (let b = 1; b < NB - 1; b++) {
+      const j = a * NB + b;
+      if (S[j - 1] + S[j] + S[j + 1] < minSeed) continue;
+      const sc = (A[j - 1] + A[j] + A[j + 1]) * pf;
+      if (sc > best) { best = sc; ba = a; bb = b; }
+      }
+    }
+    if (best < 0) return null;
+    const rho = (bb - OFF) * BIN;
+    const r = refineAxis(pix, w, [cx - sn[ba] * rho, cy + cs[ba] * rho], [cs[ba], sn[ba]], wt);
+    r.score = best;
+    return r;
+  }
+
+  // Achse verfeinern: gewichtete Gerade durch die dünnen Pixel nahe der gegebenen Geraden
+  function refineAxis(pix, w, o, d, wt) {
+    const n = pix.length;
+    for (let it = 0; it < 3; it++) {
+      let sw = 0, st = 0, sq = 0, stt = 0, stq = 0;
+      const band = it ? 2.5 : 3.5;
+      for (let k = 0; k < n; k++) {
+        const p = pix[k], x = (p % w) - o[0], y = ((p / w) | 0) - o[1];
+        const t = x * d[0] + y * d[1], q = -x * d[1] + y * d[0];
+        if (Math.abs(q) > band) continue;
+        const wk = wt[k];
+        sw += wk; st += wk * t; sq += wk * q; stt += wk * t * t; stq += wk * t * q;
+      }
+      const den = sw * stt - st * st;
+      if (sw <= 0 || Math.abs(den) < 1e-9) break;
+      const b = (sw * stq - st * sq) / den, a0 = (sq - b * st) / sw;
+      const ang = Math.atan(b);
+      o = [o[0] - d[1] * a0, o[1] + d[0] * a0];
+      d = [d[0] * Math.cos(ang) - d[1] * Math.sin(ang), d[1] * Math.cos(ang) + d[0] * Math.sin(ang)];
+      if (Math.abs(a0) < 0.05 && Math.abs(ang) < 0.002) break;
+    }
+    return { o, d };
+  }
+
   // Ältere Schnittstelle: Spitze nur aus der Form (wird für Tests/Fallback behalten)
   function findTip(pix, w, mode, expect) {
     const ax = fitAxis(pix, w);
@@ -328,7 +418,10 @@
           else { let s1 = 0; for (const o of use) s1 += Math.sign(o.dx * (V[0] - o.X) + o.dy * (V[1] - o.Y)); sgn = s1 >= 0 ? 1 : -1; }
         }
         const Ls = use.map((o) => o.L).filter((x) => x > 0).sort((p, q) => p - q);
-        fit = { V, sgn, md, L: Ls.length ? Ls[Ls.length >> 1] : null, n: use.length };
+        // wie weit streuen die beobachteten Richtungen um die mittlere? (für Vorhersagen weit außerhalb davon)
+        let minCos = 1;
+        for (const o of use) minCos = Math.min(minCos, o.dx * md[0] + o.dy * md[1]);
+        fit = { V, sgn, md, minCos, L: Ls.length ? Ls[Ls.length >> 1] : null, n: use.length };
         const predict = (o) => { if (!V) return md; const dx = V[0] - o.X, dy = V[1] - o.Y, l = Math.hypot(dx, dy) || 1; return [(sgn * dx) / l, (sgn * dy) / l]; };
         const keep = use.filter((o) => { const p = predict(o); return p[0] * o.dx + p[1] * o.dy > 0.82; }); // < ~35° Abweichung
         if (keep.length === use.length || keep.length < 3) break;
@@ -343,7 +436,11 @@
       if (!fit.V) return fit.md;
       const [X, Y] = this.toSensor(x, y), dx = fit.V[0] - X, dy = fit.V[1] - Y, l = Math.hypot(dx, dy);
       if (l < 0.05) return fit.md;
-      return [(fit.sgn * dx) / l, (fit.sgn * dy) / l];
+      const d = [(fit.sgn * dx) / l, (fit.sgn * dy) / l];
+      // Vorhersage weit außerhalb aller beobachteten Richtungen (z. B. auf der anderen Seite des Fluchtpunkts,
+      // wenn erst wenige Würfe gelernt sind) -> lieber nichts behaupten
+      if (fit.minCos != null && fit.n < 10 && d[0] * fit.md[0] + d[1] * fit.md[1] < fit.minCos - 0.6) return null;
+      return d;
     }
     // Pfeil-Vektor (Pixel) an einer Bildstelle: Richtung gelernt (sonst Kameramodell), Länge vom Modell bzw. gelernt
     flightAt(x, y, len = 110) {
@@ -464,8 +561,16 @@
       for (let r = 0; r < 3; r++) for (let c = 0; c < 3; c++) { let v = 0; for (let k = 0; k < 3; k++) v += S[r * 3 + k] * Hn[k * 3 + c]; Hpx.push(v); }
       const vw = this.view;
       const pp = [((0.5 - vw.x) / vw.w) * w, ((0.5 - vw.y) / vw.h) * h];
-      const fGuess = (0.72 * this.hz * w) / vw.w; // typische Handy-Hauptkamera (~70° Bildwinkel)
+      const fGuess = this.fGuess(); // typische Handy-Hauptkamera (~70° Bildwinkel über die lange Seite)
       this.cam = F.cameraFromH(Hpx, w, h, pp, fGuess);
+    }
+
+    // Erwartete Brennweite (Pixel des Auswertebildes): ~70° Bildwinkel über die LANGE Seite des vollen Kamerabildes.
+    // Hochformat (Handy hochkant): lange Seite = Höhe. Früher über die Breite gerechnet -> im Hochformat ~1,8x zu klein,
+    // dann stimmten erwartete Pfeil-Richtung/-Länge oft nicht (erste Würfe evtl. als "zu lang" verworfen).
+    fGuess() {
+      const vw = this.view, fullW = this.w / vw.w, fullH = this.h / vw.h;
+      return 0.72 * (this.hz || 1) * Math.max(fullW, fullH);
     }
 
     // Wie gut kann diese Kameraposition messen? Pixel pro mm an der ungünstigsten Stelle der Scheibe
@@ -698,12 +803,61 @@
       const self = this, mask = this.mask;
       const img = R.img, gx = R.gx, gy = R.gy, ru = R.u, rv = R.v, gc = R.gc, inv = R.invalid;
       const useC = N.useC, cu = this.cu, cv = this.cv;
+      const shadowAware = this.shadowAware !== false;
+      const SH_KMIN = this.shKMin ?? 0.4, SH_KMAX = 0.96, SH_RES = this.shRes ?? 4, SH_KEEP = this.shKeep ?? 0.15;
+      const SH_YP = this.shYp ?? 60, SH_CMIN2 = (this.shCmin ?? 5) ** 2, SH_DARK = this.shDark ?? 75;
       // Rest-Unschärfe (Pixel): frische Referenz sehr genau; auf neue Kameralage umgerechnete Referenz ungenauer
       const BAND = R.warped ? 1.0 : 0.3;
       let off = 0, k00 = 1, k10 = 0, k01 = 0, k11 = 0, g = 1, uo = 0, vo = 0, bx = -1, by = -1;
       const [cdx, cdy] = this.motionAt(P, w / 2, h / 2);
       return {
         N, P, dx: cdx, dy: cdy,
+        // rohe Abweichung (ohne Toleranz/Schatten): [|Helligkeit|, |Farbe U|+|Farbe V|] – für die Rausch-Schätzung
+        raw(i) {
+          if (inv && inv[i]) return null;
+          const j = i + off;
+          if (j < 0 || j >= w * h - w - 1) return null;
+          const r = img[j] * k00 + img[j + 1] * k10 + img[j + w] * k01 + img[j + w + 1] * k11;
+          const dY = Math.abs(a[i] - ((r + 8) * g - 8));
+          if (!useC) return [dY, 0];
+          const ur = ru[j] * k00 + ru[j + 1] * k10 + ru[j + w] * k01 + ru[j + w + 1] * k11;
+          const vr = rv[j] * k00 + rv[j + 1] * k10 + rv[j + w] * k01 + rv[j + w + 1] * k11;
+          return [dY, Math.abs(cu[i] - uo - ur) + Math.abs(cv[i] - vo - vr)];
+        },
+        // Schatten-Test über 3x3 Pixel gemittelt (weniger Farbrauschen; für die Spitzensuche). Vorher at(x, y) aufrufen.
+        shadowAt(x, y) {
+          if (!shadowAware || !useC || x < 1 || y < 1 || x >= w - 1 || y >= h - 1) return false;
+          let A = 0, Rr = 0, Uc = 0, Vc = 0, Ur = 0, Vr = 0, n = 0;
+          for (let yy = y - 1; yy <= y + 1; yy++) for (let xx = x - 1; xx <= x + 1; xx++) {
+            const i = yy * w + xx, j = i + off;
+            if (j < 0 || j >= w * h - w - 1 || (inv && inv[i])) continue;
+            A += a[i]; Uc += cu[i]; Vc += cv[i];
+            Rr += img[j] * k00 + img[j + 1] * k10 + img[j + w] * k01 + img[j + w + 1] * k11;
+            Ur += ru[j] * k00 + ru[j + 1] * k10 + ru[j + w] * k01 + ru[j + w + 1] * k11;
+            Vr += rv[j] * k00 + rv[j + 1] * k10 + rv[j + w] * k01 + rv[j + w + 1] * k11;
+            n++;
+          }
+          if (n < 5) return false;
+          A /= n; Rr /= n; Uc = Uc / n - uo - 128; Vc = Vc / n - vo - 128; Ur = Ur / n - 128; Vr = Vr / n - 128;
+          const yb = (Rr + 8) * g - 8, k = (A + 8) / (yb + 8), cb2 = Ur * Ur + Vr * Vr;
+          if (k >= 0.985) return false;
+          if (yb < SH_DARK && cb2 < SH_CMIN2 * 2) return true;
+          if (k <= SH_KMIN || cb2 < SH_CMIN2) return false;
+          const q = (Uc * Ur + Vc * Vr) / cb2;
+          const perp = Math.abs(Uc - q * Ur) + Math.abs(Vc - q * Vr);
+          return q < 1.02 && perp < SH_RES + 0.1 * (Math.abs(Ur) + Math.abs(Vr)) && A - q * yb < SH_YP * Math.max(0.02, 1 - q);
+        },
+        // nur für Tests/Fehlersuche: Zwischenwerte der Schatten-Erkennung an Pixel i (vorher at(x, y) aufrufen)
+        explain(i) {
+          const j = i + off;
+          const r = img[j] * k00 + img[j + 1] * k10 + img[j + w] * k01 + img[j + w + 1] * k11;
+          const ur = ru ? ru[j] * k00 + ru[j + 1] * k10 + ru[j + w] * k01 + ru[j + w + 1] * k11 : 128;
+          const vr = rv ? rv[j] * k00 + rv[j + 1] * k10 + rv[j + w] * k01 + rv[j + w + 1] * k11 : 128;
+          const yb = (r + 8) * g - 8, k = (a[i] + 8) / (yb + 8), U = ur - 128, V = vr - 128, cb2 = U * U + V * V;
+          const Uc = cu[i] - uo - 128, Vc = cv[i] - vo - 128, q = cb2 ? (Uc * U + Vc * V) / cb2 : null;
+          const perp = q != null ? Math.abs(Uc - q * U) + Math.abs(Vc - q * V) : null;
+          return { a: a[i], yb: +yb.toFixed(1), k: +k.toFixed(3), U: +U.toFixed(1), V: +V.toFixed(1), Uc: +Uc.toFixed(1), Vc: +Vc.toFixed(1), q: q != null ? +q.toFixed(3) : null, perp: perp != null ? +perp.toFixed(2) : null, yp: q != null && q < 1 ? +((a[i] - q * yb) / (1 - q)).toFixed(1) : null };
+        },
         // Parameter für den 8x8-Block um (x, y) setzen
         at(x, y) {
           const nbx = x >> 3, nby = y >> 3;
@@ -716,7 +870,9 @@
           k00 = (1 - fx) * (1 - fy); k10 = fx * (1 - fy); k01 = (1 - fx) * fy; k11 = fx * fy;
           [g, uo, vo] = N.at(cx, cy);
         },
-        pixel(i) {
+        // lim (optional): [Helligkeit, Farbe] – liegt das Pixel darunter, ist es ohnehin "unverändert"; dann spart man
+        // sich die Schatten-Prüfung (sie kann Werte nur verkleinern)
+        pixel(i, limD, limC) {
           if (inv && inv[i]) return null;
           const j = i + off;
           if (j < 0 || j >= w * h - w - 1) return null;
@@ -731,6 +887,27 @@
             const vr = rv[j] * k00 + rv[j + 1] * k10 + rv[j + w] * k01 + rv[j + w + 1] * k11;
             c = Math.abs(cu[i] - uo - ur) + Math.abs(cv[i] - vo - vr) - band * gc[i];
             if (c < 0) c = 0;
+            // Schatten (z. B. vom Pfeil selbst): dunkler, aber gleiche Farbe – die Farbanteile schrumpfen im selben
+            // Verhältnis wie die Helligkeit. Ein Pfeil (silbern, grau, schwarz, farbiger Flight) verändert dagegen
+            // die Farbe. Schatten zählen nicht als Pfeil, sonst läuft die Spitze in den Schatten hinein.
+            // Unterscheidung über die "Helligkeit des verdeckenden Gegenstands": Teilweise Abdeckung durch etwas
+            // Graues/Silbernes (Spitze, Barrel) senkt die Farbsättigung stärker als die Helligkeit; ein Schatten
+            // (wie ein schwarzer Gegenstand) senkt beides gleich stark.
+            if (shadowAware && d > 0 && !(limD !== undefined && d <= limD && c <= limC)) {
+              const yb = (r + 8) * g - 8, k = (a[i] + 8) / (yb + 8);
+              const U = ur - 128, V = vr - 128, cb2 = U * U + V * V;
+              // dunkle, farblose Felder (schwarze Segmente): Pfeilteile sind dort heller – dunkler werden nur Schatten
+              if (yb < SH_DARK && cb2 < SH_CMIN2 * 2 && k < 0.97) { d *= SH_KEEP; c *= SH_KEEP; return [d, c, 1]; }
+              if (k > SH_KMIN && k < SH_KMAX && cb2 >= SH_CMIN2) {
+                const Uc = cu[i] - uo - 128, Vc = cv[i] - vo - 128;
+                const q = (Uc * U + Vc * V) / cb2; // verbliebener Farbanteil (Schatten: q ≈ k)
+                const perp = Math.abs(Uc - q * U) + Math.abs(Vc - q * V) - band * gc[i];
+                if (q < 0.98 && perp < SH_RES + 0.1 * (Math.abs(U) + Math.abs(V)) && a[i] - q * yb < SH_YP * (1 - q)) {
+                  d *= SH_KEEP; c = perp > 0 ? perp * 0.5 : 0;
+                  return [d, c, 1]; // als Schatten erkannt
+                }
+              }
+            }
           }
           return [d, c];
         },
@@ -754,9 +931,9 @@
         for (let y = y0; y < y1; y++) for (let x = x0; x < x1; x++) {
           const i = y * w + x;
           if (!mask[i]) continue;
-          const p = C.pixel(i);
+          const p = C.pixel(i, TW, TCW);
           if (!p) continue;
-          const [dy, dc] = p;
+          const dy = p[0], dc = p[1];
           if (dy > T || dc > TC) { count++; if (bin) bin[i] = 1; }
           if (weak && (dy > TW || dc > TCW)) weak[i] = 1;
         }
@@ -764,6 +941,9 @@
       if (wantMask && this.exclude) {
         for (let i = 0; i < w * h; i++) if (this.exclude[i] && bin[i]) { bin[i] = 0; count--; }
       }
+      // Bildrauschen schätzen (robust: Median der Abweichung an gleichmäßig verteilten Stellen, Pfeile sind wenige
+      // Pixel) – die feinen Spitzen-Schwellen richten sich danach (gemittelte Bilder: kaum Rauschen)
+      if (wantMask) C.noise = this.noiseOf(C);
       return { count, bin, weak, N: C.N, C };
     }
 
@@ -843,14 +1023,19 @@
       if (!this.rgba || !this.w) return null;
       const r = F.autoFind(this.rgba, this.w, this.h);
       if (!r || r.quality < MIN_QUALITY) return null;
-      return { pts: r.pts.map(([x, y]) => [x / this.w, y / this.h]), quality: r.quality };
+      return { pts: this.fromFinder(r.pts), quality: r.quality };
     }
+
+    // BoardFinder rechnet mit Pixelmitten auf ganzen Zahlen (Pixel x = Koordinate x), normiert gilt die Mitte von
+    // Pixel x bei (x + 0,5) / Breite. Ohne diese halbe Pixel Korrektur lag die Kalibrierung ~0,3–0,5 mm daneben.
+    toFinder(ptsNorm) { return ptsNorm.map(([u, v]) => [u * this.w - 0.5, v * this.h - 0.5]); }
+    fromFinder(pts) { return pts.map(([x, y]) => [(x + 0.5) / this.w, (y + 0.5) / this.h]); }
 
     refineCalibration(ptsNorm) {
       if (!this.rgba || !this.w) return null;
       const maps = F.colorMaps(this.rgba, this.w, this.h);
-      const r = F.refine(maps, ptsNorm.map(([u, v]) => [u * this.w, v * this.h]), { search: 8 });
-      return { pts: r.pts.map(([x, y]) => [x / this.w, y / this.h]), quality: r.quality };
+      const r = F.refine(maps, this.toFinder(ptsNorm), { search: 8, edges: true });
+      return { pts: this.fromFinder(r.pts), quality: r.quality };
     }
 
     // Die 20 richtig setzen (siehe BoardFinder.chooseRotation). ptsNorm/prevNorm: normierte Bildpunkte (0..1)
@@ -859,7 +1044,7 @@
       if (!w) return { pts: ptsNorm, how: 'none' };
       const px = ptsNorm.map(([u, v]) => [u * w, v * h]);
       const pp = [((0.5 - vw.x) / vw.w) * w, ((0.5 - vw.y) / vw.h) * h];
-      const fGuess = (0.72 * this.hz * w) / vw.w;
+      const fGuess = this.fGuess();
       const prevDir = opts.prev ? F.dirOf20(opts.prev.map(([u, v]) => [u * w, v * h])) : null;
       const r = F.chooseRotation(px, w, h, { upAngle: opts.upAngle, prevDir, pp, fGuess });
       return { pts: r.pts.map(([x, y]) => [x / w, y / h]), how: r.how };
@@ -871,7 +1056,7 @@
       if (!this.rgba || !this.calib || !this.w) return null;
       this.ensureGray();
       const { w, h } = this;
-      const old = this.calib.map(([u, v]) => [u * w, v * h]);
+      const old = this.toFinder(this.calib);
       const maps = F.colorMaps(this.rgba, w, h);
       const r = F.refine(maps, old, { search });
       this.quality = r.quality;
@@ -883,9 +1068,12 @@
       const wasLost = this.lost;
       this.lost = false;
       if (moved > 0.8 && r.quality > r.startScore + 0.01) {
+        // Kamera hat sich bewegt: neue Lage zusätzlich über die Ringkanten fein anpassen (nur dann – kostet etwas Zeit)
+        const e = F.edgeRefine(maps, r.pts);
+        if (e) r.pts = e.pts;
         // Referenzbilder immer mitnehmen (auch nach "Scheibe verloren", z. B. wenn jemand beim Ziehen davorsteht):
         // Das Bild der LEEREN Scheibe darf nicht durch ein Bild mit noch steckenden Pfeilen ersetzt werden.
-        this.setCalibration(r.pts.map(([x, y]) => [x / w, y / h]), true);
+        this.setCalibration(this.fromFinder(r.pts), true);
         if (wasLost || !this.ref) { this.ref = this.snapRef(); if (!this.emptyRef || !this.dartsIn()) this.emptyRef = this.ref; }
         // Hat sich auf der Scheibe nichts geändert, Referenz gleich frisch übernehmen (exakter als umgerechnet)
         else if (fresh || this.diff(this.cur, this.ref, false).count < this.minPx()) {
@@ -1096,34 +1284,50 @@
       const used = info.map((x) => x.artifact);
       const groups = [];
       const minPx = this.minPx();
+      const mem = this.scratch && this.scratch.length === w * h ? this.scratch : (this.scratch = new Uint8Array(w * h));
       for (let s = 0; s < comps.length; s++) {
         // ein Pfeil muss (zumindest teilweise) auf der Scheibe liegen – Befestigungen/Wand außen starten nichts
         if (used[s] || comps[s].length < minPx * 0.4 || info[s].inner < 3) continue;
         used[s] = true;
         let pix = comps[s].slice();
+        let axis = null;
         for (let guard = 0; guard < 5; guard++) {
           const P = pca(pix, w);
           const sc = this.scaleAt(P.mx, P.my);
-          // erwartete Pfeilrichtung (Spitze -> Flight) aus dem Kameramodell
-          let fl = null, expLen = 110 * sc;
+          // erwartete Pfeilrichtung (Spitze -> Flight): gelernt, sonst aus dem Kameramodell
+          let fl = null, expLen = 110 * sc, sure = false;
           {
             const e = this.flightAt(P.mx, P.my, 110), el = e ? Math.hypot(e[0], e[1]) : 0;
             if (el > 3) { fl = [e[0] / el, e[1] / el]; expLen = el; }
+            const L = this.fieldDirAt(P.mx, P.my);
+            if (L) { fl = L; sure = true; }
           }
-          let dir = P.dir, ctr = [P.mx, P.my];
-          // gemessene Achse, sobald der Fleck länglich ist; sonst die vom Kameramodell erwartete Richtung (ungenauer)
-          const measured = (P.l1 > 2.5 * P.l2 && pix.length >= 30) || !fl;
-          if (measured) { const A = fitAxis(pix, w); dir = A.d; ctr = A.o; }
-          else dir = fl;
-          const angTol = measured ? 0.14 : 0.4; // tan(Winkelunsicherheit)
+          // Achse: Gerade mit der meisten Unterstützung durch dünne Teile (Spitze/Barrel/Schaft) – auch aus
+          // getrennten Stücken in der Nähe. So zieht ein großer Flight-Fleck die Richtung nicht weg.
+          const D = Math.max(expLen * 1.4, 150 * sc) + 10;
+          const near = [];
+          for (let k = 0; k < comps.length; k++) {
+            if (used[k] || Math.hypot(info[k].cx - P.mx, info[k].cy - P.my) > D) continue;
+            near.push(k);
+          }
+          const all = near.length ? pix.concat(...near.map((k) => comps[k])) : pix;
+          const H = houghAxis(all, pix.length, w, h, mem, sure ? fl : null);
+          let dir, ctr, angTol;
+          if (H) { dir = H.d; ctr = H.o; angTol = 0.1; axis = H; }
+          else {
+            const measured = (P.l1 > 2.5 * P.l2 && pix.length >= 30) || !fl;
+            if (measured) { const A = fitAxis(pix, w); dir = A.d; ctr = A.o; } else dir = fl;
+            ctr = ctr || [P.mx, P.my];
+            angTol = measured ? 0.14 : 0.4;
+          }
           if (fl && dir[0] * fl[0] + dir[1] * fl[1] < 0) dir = [-dir[0], -dir[1]]; // +Richtung = Richtung Flight
           let tmin = Infinity, tmax = -Infinity;
           for (const p of pix) { const t = ((p % w) - ctr[0]) * dir[0] + (((p / w) | 0) - ctr[1]) * dir[1]; if (t < tmin) tmin = t; if (t > tmax) tmax = t; }
-          // Korridor: Richtung Spitze ein Stück, Richtung Flight bis zur vollen Pfeillänge
-          // Korridor entlang der Achse: Teile desselben Pfeils (Spitze, Barrel, Flight) liegen höchstens eine Pfeillänge entfernt
+          // Korridor entlang der Achse: Teile desselben Pfeils (Spitze, Barrel, Flight) liegen höchstens eine Pfeillänge
+          // entfernt. Richtung Spitze nur ein Stück (sichtbare Spitze + Barrel), wenn die Richtung sicher ist.
           const reach = Math.max(expLen * 1.2, 40 * sc);
-          // Richtung Spitze: bis ~40 mm (sichtbare Spitze + vorderes Barrel, schräg steckende Pfeile wirken länger)
-          const lo = Math.min(tmin - Math.max(40 * sc, 0.5 * expLen), tmax - reach) - 4, hi = Math.max(tmax + 20 * sc, tmin + reach) + 4;
+          const tipReach = sure ? Math.max(40 * sc, 0.5 * expLen) : reach;
+          const lo = Math.min(tmin - tipReach, tmax - reach) - 4, hi = Math.max(tmax + 20 * sc, tmin + reach) + 4;
           const perp = (t) => 5 * sc + 3 + (t > tmax ? Math.min(25 * sc, (angTol + 0.12) * (t - tmax)) : t < tmin ? Math.min(25 * sc, angTol * (tmin - t)) : 0);
           let changed = false;
           for (let k = 0; k < comps.length; k++) {
@@ -1133,13 +1337,14 @@
             const c = comps[k], step = Math.max(1, Math.floor(c.length / 40));
             for (let j = 0; j < c.length && !ok; j += step) {
               const x = c[j] % w, y = (c[j] / w) | 0;
-              const t = (x - ctr[0]) * dir[0] + (y - ctr[1]) * dir[1], q = Math.abs(-(x - ctr[0]) * dir[1] + (y - ctr[0 + 1]) * dir[0]);
+              const t = (x - ctr[0]) * dir[0] + (y - ctr[1]) * dir[1], q = Math.abs(-(x - ctr[0]) * dir[1] + (y - ctr[1]) * dir[0]);
               if (t > lo && t < hi && q < perp(t)) ok = true;
             }
             if (ok) { used[k] = true; pix = pix.concat(c); changed = true; }
           }
           if (!changed) break;
         }
+        if (axis) pix.axis = axis;
         groups.push(pix);
       }
       return groups.sort((a, b) => b.length - a.length);
@@ -1149,7 +1354,8 @@
     analyze(seedPix, d) {
       const { w, h } = this;
       // nur entlang der Pfeilachse wachsen (sonst läuft es an Drähten/Ringkanten quer über die Scheibe)
-      const ax0 = fitAxis(seedPix, w);
+      const mem = this.scratch && this.scratch.length === w * h ? this.scratch : (this.scratch = new Uint8Array(w * h));
+      const ax0 = seedPix.axis || fitAxis(seedPix, w);
       let s0 = Infinity, s1 = -Infinity;
       for (const p of seedPix) { const t = ((p % w) - ax0.o[0]) * ax0.d[0] + (((p / w) | 0) - ax0.o[1]) * ax0.d[1]; if (t < s0) s0 = t; if (t > s1) s1 = t; }
       const sc0 = this.scaleAt(ax0.o[0], ax0.o[1]);
@@ -1159,7 +1365,7 @@
         return t > s0 - reach && t < s1 + reach && q < side;
       };
       const pix = grow(seedPix, d.weak, w, h, seedPix.length * 2 + 200, allow);
-      const ax = fitAxis(pix, w);
+      const ax = seedPix.axis ? refineAxis(pix, w, seedPix.axis.o, seedPix.axis.d, thinWeights(pix, w, h, mem)) : fitAxis(pix, w);
       let dir = ax.d;
       // Längen entlang der Achse
       let tmin = Infinity, tmax = -Infinity;
@@ -1177,7 +1383,8 @@
       }
       // --- Plausibilität ---
       if (L < 5 * sc && pix.length < 60) return { reject: 'zu klein' };
-      if (L > 1.3 * expLen + 60 * sc + 12) return { reject: 'zu lang' };
+      // (ein Pfeil ist ~15 cm lang; je nach Blickwinkel im Bild bis ~200 mm x Maßstab – Kameramodell kann daneben liegen)
+      if (L > Math.max(1.3 * expLen + 60 * sc + 12, 200 * sc)) return { reject: 'zu lang' };
       if (width > 40 * sc + 4) return { reject: 'zu breit' };
       // Kanten-Artefakt (z. B. Befestigung minimal verschoben): dünn und fast nur auf starken Kanten der Referenz
       if (width < 2.2) {
@@ -1197,14 +1404,17 @@
       const cnt = (lo, hi) => { let k = 0; for (const p of pix) { const t = ((p % w) - ax.o[0]) * dir[0] + (((p / w) | 0) - ax.o[1]) * dir[1]; if (t >= lo && t <= hi) k++; } return k; };
       const nLow = cnt(tmin, tmin + band), nHigh = cnt(tmax - band, tmax);
       const shapeTipLow = nLow <= nHigh;
-      const shapeConf = (Math.max(nLow, nHigh) + 1) / (Math.min(nLow, nHigh) + 1) >= 1.8 && L >= 28 * sc;
+      const shapeRatio = (Math.max(nLow, nHigh) + 1) / (Math.min(nLow, nHigh) + 1);
+      const shapeConf = shapeRatio >= 1.8 && L >= 28 * sc;
+      // sehr eindeutige Form eines ganzen Pfeils (dünne Spitze, breiter Flight) schlägt eine noch junge gelernte Richtung
+      const shapeStrong = shapeRatio >= 2.5 && L >= 0.6 * expLen && L >= 28 * sc;
       const dotL = learned ? dir[0] * learned[0] + dir[1] * learned[1] : 0;
       const dotM = flight ? dir[0] * flight[0] + dir[1] * flight[1] : 0;
       let by = 'form';
       if (this.tipMode === 'lowest' || this.tipMode === 'highest') {
         const yLow = ax.o[1] + dir[1] * tmin, yHigh = ax.o[1] + dir[1] * tmax;
         tipLow = this.tipMode === 'lowest' ? yLow > yHigh : yLow < yHigh; by = 'einstellung';
-      } else if (learned && Math.abs(dotL) > 0.3) { tipLow = dotL > 0; by = 'gelernt'; } // Flight in +Richtung -> Spitze bei tmin
+      } else if (learned && Math.abs(dotL) > 0.3 && !(shapeStrong && (dotL > 0) !== shapeTipLow && this.field.fit.n < 10)) { tipLow = dotL > 0; by = 'gelernt'; } // Flight in +Richtung -> Spitze bei tmin
       else if (shapeConf) tipLow = shapeTipLow;
       else if (flight && Math.abs(dotM) > 0.35) { tipLow = dotM > 0; by = 'modell'; }
       else tipLow = shapeTipLow;
@@ -1226,20 +1436,59 @@
         ptPx = Math.hypot(...this.cam.flightDir(bx, by, 18));
       }
       const [ext, lat] = this.extendTip(ax.o, dir, front, s, d.C, Math.max(6, 1.7 * ptPx + 4));
+      const hitOld = this.tipHitOld;
       // Sub-Pixel: Ende der Spitze dort, wo der Unterschied auf die Hälfte des Spitzen-Kontrasts abfällt
-      const tipT = this.refineTip(ax.o, dir, front + s * ext, lat, s, d.C);
+      let tipT = this.refineTip(ax.o, dir, front + s * ext, lat, s, d.C);
+      if (this.traceTip) this.lastTipInfo = { o: ax.o, dir, front, s, ext, lat, tipT, C: d.C };
+      // Spitze von einem älteren Pfeil verdeckt (oder dahinter versteckt) und der sichtbare Pfeil deutlich kürzer als
+      // sonst: Spitze über die gelernte Pfeillänge vom Flight-Ende aus schätzen (unsicher markieren)
+      let unsure = false;
+      const fit = this.field && this.field.fit, farT = tipLow ? tmax : tmin;
+      if (hitOld && fit && fit.L && fit.n >= 4) {
+        const Lfull = fit.L / this.sensorPerPx();
+        if (Math.abs(farT - tipT) < 0.85 * Lfull) {
+          const est = farT + s * 0.97 * Lfull; // vom Flight-Ende aus die übliche Pfeillänge Richtung Spitze
+          if ((est - tipT) * s > 0) { tipT = est; unsure = true; } // nur nach vorn verschieben
+        }
+      }
+      const Ltip = Math.abs(farT - tipT); // Länge Flight-Ende bis Spitze (zum Lernen)
       const tx = ax.o[0] + dir[0] * tipT - dir[1] * lat, ty = ax.o[1] + dir[1] * tipT + dir[0] * lat;
       this.lastAnalyze = (this.lastAnalyze || '') + ` [n=${pix.length} L=${L.toFixed(0)} exp=${expLen.toFixed(0)} front=${(ax.o[0] + dir[0] * front).toFixed(0)},${(ax.o[1] + dir[1] * front).toFixed(0)} ext=${ext.toFixed(1)}/${Math.max(6, 1.7 * ptPx + 4).toFixed(0)} tip=${tx.toFixed(0)},${ty.toFixed(0)}]`;
       // eindeutige Form (und nicht im Widerspruch zum Gelernten) -> echte Richtung merken
       const learnable = shapeConf && by !== 'einstellung' && shapeTipLow === tipLow;
       const shapeFlight = shapeTipLow ? [dir[0], dir[1]] : [-dir[0], -dir[1]]; // Spitze -> Flight laut Form
-      return { tip: [tx, ty], tipDir: [dir[0] * s, dir[1] * s], pix, L, width, expLen, ext, sc, by, learnable, shapeConf, shapeFlight };
+      return { tip: [tx, ty], tipDir: [dir[0] * s, dir[1] * s], pix, L, Ltip, width, expLen, ext, sc, by, learnable, shapeConf, shapeFlight, unsure };
     }
 
     // Unterschied an einer beliebigen (Sub-Pixel-)Stelle, bilinear aus den 4 Nachbarpixeln
+    // Spitzen-Schwellen: Helligkeit sehr fein (nach dem Mitteln über mehrere Bilder kaum Rauschen; Kanten der Scheibe
+    // sind über die Bewegungs-Toleranz schon herausgerechnet), Farbe gröber (Handy-Video speichert Farbe unschärfer).
+    // Bei verrauschtem Bild entsprechend höher (sonst läuft die Spitze ins Rauschen hinaus).
+    tipNorm(C) {
+      const n = C && C.noise ? C.noise : [0, 0];
+      return [Math.max(this.tipTL ?? 2.5, 3.2 * n[0]), Math.max(this.tipTC ?? 6, 3.2 * n[1])];
+    }
+
+    // Rauschen (Helligkeit, Farbe) als robuste Standardabweichung der Pixel-Unterschiede (vor Abzug der Toleranz)
+    noiseOf(C) {
+      const { w, h, mask } = this;
+      const ys = [], cs = [];
+      const step = Math.max(3, Math.round(Math.sqrt((w * h) / 4000)));
+      for (let y = 4; y < h - 4; y += step) for (let x = 4 + (y % 3); x < w - 4; x += step) {
+        const i = y * w + x;
+        if (mask[i] !== 1) continue;
+        C.at(x, y);
+        const r = C.raw(i);
+        if (r) { ys.push(r[0]); cs.push(r[1]); }
+      }
+      if (ys.length < 50) return [0, 0];
+      const med = (a) => { a.sort((p, q) => p - q); return a[a.length >> 1]; };
+      return [med(ys) / 0.6745, med(cs) / 0.6745 / 1.4];
+    }
+
     diffAt(C, px, py) {
       const { w, h } = this;
-      const TL = Math.max(7, this.threshold * 0.25), TCL = Math.max(7, this.threshold * 0.25);
+      const [TL, TCL] = this.tipNorm(C);
       const x0 = Math.floor(px), y0 = Math.floor(py), fx = px - x0, fy = py - y0;
       if (x0 < 1 || y0 < 1 || x0 >= w - 2 || y0 >= h - 2) return 0;
       let v = 0;
@@ -1248,13 +1497,136 @@
         if (!this.mask[i]) continue;
         C.at(x, y);
         const p = C.pixel(i);
-        if (p) v += k * Math.max(p[0] / TL, p[1] / TCL);
+        if (p && !p[2]) v += k * Math.max(p[0] / TL, p[1] / TCL);
       }
       return v;
     }
 
+    // Ist die Spitze kurz vor dem Ende (k = -4..-1 Pixel von t aus) in der Helligkeit klar zu sehen? Dann bestimmt die
+    // Helligkeit das Ende: Handy-Video speichert Farbe nur in halber Auflösung, die Farbe "läuft" ~1–2 Pixel über das
+    // Ende hinaus. Nur wenn die Spitze so hell wie der Untergrund ist, muss die Farbe helfen.
+    lumaVisible(o, dir, t, lat, s, C) {
+      if (this.lumaMode !== true) return false; // im Prüfstand ohne klaren Vorteil -> vorerst aus
+      const nx = -dir[1], ny = dir[0], { w, h } = this;
+      // bei grober Auflösung (Spitze nur ~2 Pixel breit) trägt auch die Farbe zur Lage des Endes bei
+      if (this.scaleAt(o[0] + dir[0] * t, o[1] + dir[1] * t) < 1.2) return false;
+      const [TL] = this.tipNorm(C);
+      const vals = [];
+      for (let k = -4; k <= -1; k += 0.5) {
+        const tt = t + s * k;
+        let m = 0;
+        for (const q of [-1, -0.5, 0, 0.5, 1]) {
+          const x = Math.round(o[0] + dir[0] * tt + nx * (lat + q)), y = Math.round(o[1] + dir[1] * tt + ny * (lat + q));
+          if (x < 1 || y < 1 || x >= w - 1 || y >= h - 1) continue;
+          const i = y * w + x;
+          if (!this.mask[i]) continue;
+          C.at(x, y);
+          const p = C.pixel(i);
+          if (p && !p[2]) m = Math.max(m, p[0] / TL);
+        }
+        vals.push(m);
+      }
+      vals.sort((a, b) => a - b);
+      return vals[vals.length >> 1] >= 3;
+    }
+
+    // Steckt an dieser Stelle schon ein Pfeil (aus dieser Aufnahme)? Unterschied Referenz <-> leere Scheibe.
+    oldDartAt(x, y) {
+      const R = this.ref, E = this.emptyRef;
+      if (!R || !E || R === E || R.warped || E.warped) return false;
+      const { w, h } = this;
+      x = Math.round(x); y = Math.round(y);
+      if (x < 1 || y < 1 || x >= w - 1 || y >= h - 1) return false;
+      for (let yy = y - 1; yy <= y + 1; yy++) for (let xx = x - 1; xx <= x + 1; xx++) {
+        const i = yy * w + xx;
+        if (Math.abs(R.img[i] - E.img[i]) > 16) return true;
+        if (R.u && E.u && Math.abs(R.u[i] - E.u[i]) + Math.abs(R.v[i] - E.v[i]) > 12) return true;
+      }
+      return false;
+    }
+
+    // Unterschied an einer Sub-Pixel-Stelle als ein Wert, der linear mit der Abdeckung durch den Pfeil wächst
+    // (Helligkeit und Farbe zusammen, jeweils auf ihre Schwelle bezogen)
+    coverAt(C, px, py, lumaOnly) {
+      const { w, h } = this;
+      const [TL, TCL] = this.tipNorm(C);
+      const x0 = Math.floor(px), y0 = Math.floor(py), fx = px - x0, fy = py - y0;
+      if (x0 < 1 || y0 < 1 || x0 >= w - 2 || y0 >= h - 2) return 0;
+      let v = 0;
+      for (let k = 0; k < 4; k++) {
+        const dx = k & 1, dy = k >> 1, wk = (dx ? fx : 1 - fx) * (dy ? fy : 1 - fy);
+        if (!wk) continue;
+        const x = x0 + dx, y = y0 + dy, i = y * w + x;
+        if (!this.mask[i]) continue;
+        C.at(x, y);
+        const p = C.pixel(i);
+        if (p && !p[2] && !(C.shadowAt && C.shadowAt(x, y))) v += wk * (lumaOnly ? p[0] / TL : Math.hypot(p[0] / TL, p[1] / TCL));
+      }
+      return v;
+    }
+
+    // Spitzen-Ende per Modell: Die Spitze wird zum Ende hin dünner (Kontrast fällt linear ab) und endet evtl. stumpf;
+    // das Bild ist leicht unscharf. Modell c(t) = a·Stufe + g·Rampe (beides mit der Unschärfe gefaltet) wird an das
+    // Profil entlang der Achse angepasst – das Ende liegt dort, wo die (gedachte) scharfe Spitze aufhört.
+    // Liefert die neue Lage (t) oder null.
+    fitTipEnd(o, dir, tipT, lat, s, C) {
+      const nx = -dir[1], ny = dir[0];
+      const { w, h } = this, R = this.ref;
+      const K0 = -12, K1 = 4, ST = 0.5;
+      const ks = [], vs = [];
+      const bg = (k) => {
+        const t = tipT + s * k, x = Math.round(o[0] + dir[0] * t + nx * lat), y = Math.round(o[1] + dir[1] * t + ny * lat);
+        if (x < 0 || y < 0 || x >= w || y >= h) return null;
+        const i = y * w + x;
+        return [R.img[i], R.u ? R.u[i] : 128, R.v ? R.v[i] : 128];
+      };
+      const b0 = bg(1.5);
+      if (!b0) return null;
+      // nur der zusammenhängende Teil vor dem Ende mit gleichem Hintergrund (sonst ändert sich der Kontrast)
+      let kStart = K0;
+      for (let k = 1; k >= K0; k -= ST) {
+        const b = bg(k);
+        if (!b || Math.abs(b[0] - b0[0]) > 22 || Math.abs(b[1] - b0[1]) + Math.abs(b[2] - b0[2]) > 10) { kStart = k + ST; break; }
+      }
+      if (kStart > -2.5) return null;
+      const lumaOnly = this.lumaVisible(o, dir, tipT, lat, s, C);
+      for (let k = kStart; k <= K1; k += ST) {
+        const t = tipT + s * k, px = o[0] + dir[0] * t + nx * lat, py = o[1] + dir[1] * t + ny * lat;
+        let m = 0;
+        for (const q of [-1, -0.5, 0, 0.5, 1]) m = Math.max(m, this.coverAt(C, px + nx * q, py + ny * q, lumaOnly));
+        ks.push(k); vs.push(m);
+      }
+      let vmax = 0;
+      for (const v of vs) vmax = Math.max(vmax, v);
+      if (vmax < 2) return null;
+      const Phi = (x) => 0.5 * (1 + erf(x / Math.SQRT2)), phi = (x) => Math.exp(-0.5 * x * x) / Math.sqrt(2 * Math.PI);
+      let best = null;
+      for (const sg of [0.8, 1.1, 1.5]) for (let te = kStart + 1.5; te <= 3; te += 0.1) {
+        // kleinste Quadrate für a, g >= 0 (2x2), Grundrauschen b fest ~ Median der Werte hinter dem Ende
+        let sSS = 0, sSR = 0, sRR = 0, sSv = 0, sRv = 0;
+        const S = [], Rm = [];
+        for (let j = 0; j < ks.length; j++) {
+          const z = (te - ks[j]) / sg;
+          const sv = Phi(z), rv = sg * (z * Phi(z) + phi(z));
+          S.push(sv); Rm.push(rv);
+          sSS += sv * sv; sSR += sv * rv; sRR += rv * rv; sSv += sv * vs[j]; sRv += rv * vs[j];
+        }
+        const det = sSS * sRR - sSR * sSR;
+        let a = 0, g = 0;
+        if (det > 1e-9) { a = (sRR * sSv - sSR * sRv) / det; g = (sSS * sRv - sSR * sSv) / det; }
+        if (a < 0) { a = 0; g = sRR > 0 ? Math.max(0, sRv / sRR) : 0; }
+        if (g < 0) { g = 0; a = sSS > 0 ? Math.max(0, sSv / sSS) : 0; }
+        let err = 0;
+        for (let j = 0; j < ks.length; j++) { const e = vs[j] - a * S[j] - g * Rm[j]; err += e * e; }
+        if (!best || err < best.err) best = { err, te, a, g, sg };
+      }
+      if (this.traceTip) this.lastFit = { best, ks, vs: vs.map((v) => +v.toFixed(2)), kStart };
+      return best ? tipT + s * best.te : null;
+    }
+
     // Spitzen-Ende auf Bruchteile eines Pixels: Halbwert-Durchgang des Unterschieds entlang der Achse
     refineTip(o, dir, tipT, lat, s, C) {
+      if (this.tipFit !== false) { const f = this.fitTipEnd(o, dir, tipT, lat, s, C); if (f != null) return f; }
       const nx = -dir[1], ny = dir[0];
       const at = (k) => {
         const t = tipT + s * k;
@@ -1264,8 +1636,22 @@
         for (const q of [-0.75, -0.25, 0.25, 0.75]) m = Math.max(m, this.diffAt(C, px + nx * q, py + ny * q));
         return m;
       };
+      // Bezugswert (Kontrast der Spitze) nur dort, wo der Hintergrund wie am Spitzen-Ende aussieht: Läuft die Spitze
+      // z. B. vom roten Triple-Ring auf das helle Feld, ist sie dort viel schwächer zu sehen – sonst endet sie zu früh.
+      const { w } = this, R = this.ref;
+      const bg = (k) => {
+        const t = tipT + s * k, x = Math.round(o[0] + dir[0] * t + nx * lat), y = Math.round(o[1] + dir[1] * t + ny * lat), i = y * w + x;
+        if (x < 0 || y < 0 || x >= w || y >= this.h) return null;
+        return [R.img[i], R.u ? R.u[i] : 128, R.v ? R.v[i] : 128];
+      };
+      const b0 = bg(0.5);
       const body = [];
-      for (let k = -5; k <= -1.5; k += 0.5) body.push(at(k));
+      for (let k = -5; k <= -1; k += 0.5) {
+        const b = bg(k);
+        if (b0 && b && (Math.abs(b[0] - b0[0]) > 22 || Math.abs(b[1] - b0[1]) + Math.abs(b[2] - b0[2]) > 10)) continue;
+        body.push(at(k));
+      }
+      if (body.length < 3) return tipT;
       body.sort((a, b) => a - b);
       const ref = body[body.length >> 1];
       if (!(ref >= 1.2)) return tipT;
@@ -1285,9 +1671,9 @@
     // schräg zur geschätzten Achse liegen). Liefert [Strecke entlang der Achse, seitlicher Versatz] in Pixeln.
     extendTip(o, dir, front, s, C, maxExt) {
       const { w, h } = this;
-      const N = C.N;
-      const TL = Math.max(7, this.threshold * 0.25), TCL = Math.max(7, this.threshold * 0.25);
+      const [TL, TCL] = this.tipNorm(C);
       const nx = -dir[1], ny = dir[0];
+      let lumaOnly = this.lumaVisible(o, dir, front, 0, s, C);
       const score = (px, py) => {
         const x = Math.round(px), y = Math.round(py);
         if (x < 1 || y < 1 || x >= w - 1 || y >= h - 1) return 0;
@@ -1295,10 +1681,13 @@
         if (!this.mask[i]) return 0;
         C.at(x, y);
         const p = C.pixel(i);
-        return p ? Math.max(p[0] / TL, p[1] / TCL) : 0;
+        if (!p || p[2]) return 0;
+        const v = lumaOnly ? p[0] / TL : Math.max(p[0] / TL, p[1] / TCL);
+        return v > 0 && C.shadowAt && C.shadowAt(x, y) ? 0 : v;
       };
-      let last = 0, lastLat = 0, lat = 0;
-      for (let k = 0.5; k <= maxExt; k += 0.5) {
+      let last = 0, lastLat = 0, lat = 0, lastOld = -1, oldLen = 0;
+      this.tipHitOld = false;
+      for (let k = 0.5; k <= maxExt + oldLen; k += 0.5) {
         const t = front + s * k;
         const cx = o[0] + dir[0] * t, cy = o[1] + dir[1] * t;
         const maxLat = 1.5 + 0.2 * k; // höchstens ~11° Abweichung von der Achse
@@ -1308,9 +1697,15 @@
           const sc = score(cx + nx * q, cy + ny * q) - Math.abs(q - lat) * 0.05; // leichte Vorliebe für gerade weiter
           if (sc > best) { best = sc; bq = q; }
         }
+        if (this.traceTip) this.traceTip.push([k, +best.toFixed(2), +bq.toFixed(1)]);
         if (best >= 1) { last = k; lastLat = bq; lat = 0.6 * lat + 0.4 * bq; }
-        else if (k - last > 2.5) break; // Lücke -> Ende der Spitze
+        else if (this.oldDartAt(cx + nx * lat, cy + ny * lat)) {
+          // ein älterer Pfeil liegt im Weg (gleiche Farbe -> kaum Unterschied): hindurch weitersuchen
+          lastOld = k; if (oldLen < 40) oldLen += 0.5;
+          if (k - last <= 3) this.tipHitOld = true;
+        } else if (k - Math.max(last, lastOld) > 2.5) break; // Lücke -> Ende der Spitze
       }
+      if (last < lastOld) this.tipHitOld = true; // endet an/in einem alten Pfeil
       return [last, lastLat];
     }
 
@@ -1451,13 +1846,17 @@
         const [qx, qy] = applyH(this.H, (r.tip[0] + r.tipDir[0] * 4 + 0.5) / this.w, (r.tip[1] + r.tipDir[1] * 4 + 0.5) / this.h);
         const bl = Math.hypot(qx - bx, qy - by) || 1;
         const bdir = [(qx - bx) / bl, (qy - by) / bl];
-        const fx = bx + bdir[0] * (this.tipBias || 0), fy = by + bdir[1] * (this.tipBias || 0);
+        // Sichtbar ist das Ende des Spitzen-Zylinders (Ø ~2 mm) – es reicht im Bild um etwa den Spitzen-Radius über die
+        // Einstichstelle (Mitte) hinaus. Gewertet wird die Mitte: um ~1 mm zurücksetzen (+ gelernte Korrektur).
+        const back = (this.tipBias || 0) - (this.pointBack ?? 1.0);
+        const fx = bx + bdir[0] * back, fy = by + bdir[1] * back;
         const dart = Board.score(fx, fy);
         dart.x = fx; dart.y = fy; dart.auto = true; dart.bdir = [Math.round(bdir[0] * 1000) / 1000, Math.round(bdir[1] * 1000) / 1000];
+        if (r.unsure) dart.unsure = true; // Spitze verdeckt – geschätzt
         dart.cid = this.capture(r.tip, Board.label(dart), fx, fy);
         emitted.push({ dart, u, v, pix: r.pix });
         emittedAny = true;
-        if (r.shapeConf && r.by !== 'einstellung') this.learnFlight(r.tip, r.shapeFlight, r.L); // Richtung laut Form
+        if (r.shapeConf && r.by !== 'einstellung' && !r.unsure) this.learnFlight(r.tip, r.shapeFlight, r.Ltip || r.L); // Richtung laut Form
       }
       this.ref = this.snapRef();
       this.exclude = null;

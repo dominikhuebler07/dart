@@ -62,7 +62,7 @@ function drawDart3D(rgba, cam, bx, by, opts = {}) {
     const col = t < 85 ? (t < 28 ? (opts.point ?? 115) : barrel) : flight;
     const r = Math.max(0.6, (mm * cam.f) / z);
     for (let yy = Math.floor(v - r); yy <= Math.ceil(v + r); yy++) for (let xx = Math.floor(u - r); xx <= Math.ceil(u + r); xx++) {
-      if (xx < 0 || yy < 0 || xx >= w || yy >= h || Math.hypot(xx - u, yy - v) > r) continue;
+      if (xx < 0 || yy < 0 || xx >= w || yy >= h || Math.hypot(xx + 0.5 - u, yy + 0.5 - v) > r) continue; // Pixelmitte bei +0,5
       const j = (yy * w + xx) * 4; rgba[j] = rgba[j + 1] = rgba[j + 2] = col;
     }
   }

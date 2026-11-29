@@ -807,15 +807,20 @@
   detector.autoTrack = settings.autoTrack !== false;
   detector.autoMiss = settings.autoMiss === true;
   window.DartScanDebug = { detector }; // für die Fehlersuche in der Browser-Konsole
+  // v: 2 = Kalibrierung ab v2.4 (genauer: halbes Pixel Versatz behoben, Spitzen-Zylinder berücksichtigt)
+  let calFromOld = false;
   function saveCalib() {
-    if (detector.calib) LS.set('ds.cal', { pts: detector.calib, view: detector.view, hz: detector.hz, bias: detector.tipBias || 0, user: !!detector.userOriented });
+    if (detector.calib) LS.set('ds.cal', { v: 2, pts: detector.calib, view: detector.view, hz: detector.hz, bias: detector.tipBias || 0, user: !!detector.userOriented });
   }
   (() => {
     const c = LS.get('ds.cal', null);
     if (c && c.pts && c.pts.length === 4) {
       detector.view = c.view || detector.view;
       detector.hz = c.hz || 1;
-      detector.tipBias = c.bias || 0;
+      // ältere Kalibrierung: beim Start auf jeden Fall frisch nachmessen; gelernte Spitzen-Korrektur galt für die
+      // alte Erkennung (die den Spitzen-Zylinder nicht berücksichtigte) -> zurücksetzen
+      calFromOld = c.v !== 2;
+      detector.tipBias = calFromOld ? 0 : c.bias || 0;
       detector.userOriented = !!c.user; // 20 wurde vom Nutzer selbst angetippt
       detector.setCalibration(c.pts);
       return;
@@ -1306,11 +1311,12 @@
       const hadCalib = !!detector.H;
       const checkOnly = verifyOn && hadCalib && !lostLong && !searchNow && !inSetup;
       verifyOn = false; searchNow = false; searchFresh = false;
-      if (checkOnly) {
+      if (checkOnly && !calFromOld) {
         // passt die alte Kalibrierung (gleiche Lage, gleiche 20, gleich gut)? Dann bleibt sie – kein Springen
         const moved = Math.max(...pts.map((p, i) => Math.hypot(p[0] - prev[i][0], p[1] - prev[i][1])));
         if (moved < 0.012 && (detector.quality || 0) >= r.quality - 0.03) { maybeAutoZoom(true); return; }
       }
+      calFromOld = false;
       if (!applyCalib(pts, true, o.how === 'vorher' && detector.userOriented)) return;
       if (inSetup) {
         calib.pts = detector.calib.slice(); calib.quality = detector.quality || r.quality; calib.mode = 'review';

@@ -211,7 +211,119 @@
     }
     const again = nelderMead((x) => scorePts(lvl(1), x), p, 0.7, 400);
     if (again.f >= fine.f) fine = again;
-    return { pts: [[fine.x[0], fine.x[1]], [fine.x[2], fine.x[3]], [fine.x[4], fine.x[5]], [fine.x[6], fine.x[7]]], quality: fine.f, startScore };
+    let out = [[fine.x[0], fine.x[1]], [fine.x[2], fine.x[3]], [fine.x[4], fine.x[5]], [fine.x[6], fine.x[7]]], quality = fine.f;
+    if (opts.edges && quality >= 0.2) {
+      const e = edgeRefine(maps, out);
+      if (e) { out = e.pts; quality = scorePts(lvl(1), out.flat()); }
+    }
+    return { pts: out, quality, startScore };
+  }
+
+  // ---------- Feinanpassung über Kanten ----------
+  // Die Farbpassung oben ist robust, aber nur auf ~1/2 Pixel genau (die Messpunkte liegen mitten in den Ringen).
+  // Hier werden die Ränder der farbigen Ringe (Doppel, Triple, Bull) und die Grenzen rot|grün in den Ringen
+  // sub-pixel-genau gesucht und die Homographie per Ausgleichsrechnung daran angepasst.
+  // Rot-minus-Grün-Karte: rot > 0, grün < 0, schwarz/creme ~ 0 -> jede Ringkante ist ein Wechsel darin.
+  function rgMap(maps) {
+    if (maps.RG) return maps.RG;
+    const m = blurMaps(maps, 1), n = maps.w * maps.h, out = new Float32Array(n);
+    for (let i = 0; i < n; i++) out[i] = m.R[i] - m.G[i];
+    maps.RG = out;
+    return out;
+  }
+  function edgeRefine(maps, pts, opts = {}) {
+    const { w, h } = maps, M = rgMap(maps);
+    let H = solveH(CAL_DST, pts);
+    if (!H) return null;
+    const RINGS = [170, 162, 107, 99, 15.9, 6.35];
+    const SS = [];
+    for (let s = -2.6; s <= 2.61; s += 0.2) SS.push(s);
+    let used = 0, rms = 0;
+    for (let outer = 0; outer < 4; outer++) {
+      const obs = [];
+      // eine Kante messen: P(s) = Scheibenpunkt s mm quer zur Kante; liefert Bildpunkt auf der Kante + Normale
+      const measure = (P) => {
+        const v = [], uv = [];
+        for (const s of SS) {
+          const [x, y] = P(s), q = applyH(H, x, y);
+          uv.push(q);
+          v.push(sample(M, w, h, q[0], q[1]));
+        }
+        const n = v.length, a = v.slice(0, 7).sort((p, q) => p - q)[3], b = v.slice(n - 7).sort((p, q) => p - q)[3];
+        if (Math.abs(a - b) < 0.15) return null;
+        const mid = (a + b) / 2;
+        let best = null;
+        for (let k = 0; k < n - 1; k++) {
+          const d0 = v[k] - mid, d1 = v[k + 1] - mid;
+          if ((d0 > 0) === (d1 > 0)) continue;
+          const f = d0 / (d0 - d1), s = SS[k] + f * (SS[k + 1] - SS[k]);
+          if (!best || Math.abs(s) < Math.abs(best.s)) best = { s, k, f };
+        }
+        if (!best || Math.abs(best.s) > 2) return null;
+        const [x0, y0] = P(best.s - 0.5), [x1, y1] = P(best.s + 0.5);
+        const A = applyH(H, x0, y0), B = applyH(H, x1, y1), C = applyH(H, ...P(best.s));
+        const nl = Math.hypot(B[0] - A[0], B[1] - A[1]);
+        if (!(nl > 0.2)) return null;
+        return { I: C, n: [(B[0] - A[0]) / nl, (B[1] - A[1]) / nl] };
+      };
+      for (const r of RINGS) {
+        const step = r < 20 ? 15 : 2;
+        for (let a = step / 2; a < 360; a += step) {
+          // nicht direkt an Segmentgrenzen (Drähte, Farbwechsel quer)
+          if (r > 20 && Math.abs((((a - 9) % 18) + 18) % 18 - 9) > 7) continue;
+          const m = measure((s) => Board.polar(r + s, a));
+          if (m) obs.push({ B: Board.polar(r, a), ...m });
+        }
+      }
+      for (let k = 0; k < 20; k++) {
+        const b = 9 + 18 * k;
+        for (const r of [164, 166, 168, 101, 103, 105]) {
+          const m = measure((s) => Board.polar(r, b + (s / r) * (180 / Math.PI)));
+          if (m) obs.push({ B: Board.polar(r, b), ...m });
+        }
+      }
+      if (obs.length < 60) return null;
+      // Gauss-Newton auf den 8 Parametern (Scheibenkoordinaten /170 skaliert), robust: Ausreißer weg
+      const S = 170;
+      let hp = [H[0] * S, H[1] * S, H[2], H[3] * S, H[4] * S, H[5], H[6] * S, H[7] * S].map((v) => v / H[8]);
+      let keep = obs;
+      for (let gn = 0; gn < 3; gn++) {
+        const res = [], J = [];
+        for (const o of keep) {
+          const X = o.B[0] / S, Y = o.B[1] / S;
+          const den = hp[6] * X + hp[7] * Y + 1, u = (hp[0] * X + hp[1] * Y + hp[2]) / den, vv = (hp[3] * X + hp[4] * Y + hp[5]) / den;
+          const [nx, ny] = o.n;
+          res.push(nx * (u - o.I[0]) + ny * (vv - o.I[1]));
+          J.push([nx * X / den, nx * Y / den, nx / den, ny * X / den, ny * Y / den, ny / den, -(nx * u + ny * vv) * X / den, -(nx * u + ny * vv) * Y / den]);
+        }
+        // Ausreißer (Pfeile, Schmutz, Drähte) über den Median der Abweichungen
+        const absr = res.map(Math.abs).sort((p, q) => p - q), med = absr[absr.length >> 1];
+        const lim = Math.max(0.6, 3.5 * 1.4826 * med);
+        const A = Array.from({ length: 8 }, () => new Array(8).fill(0)), g = new Array(8).fill(0);
+        let n = 0, ss = 0;
+        for (let i = 0; i < res.length; i++) {
+          if (Math.abs(res[i]) > lim) continue;
+          n++; ss += res[i] * res[i];
+          for (let r2 = 0; r2 < 8; r2++) { g[r2] -= J[i][r2] * res[i]; for (let c = 0; c < 8; c++) A[r2][c] += J[i][r2] * J[i][c]; }
+        }
+        if (n < 50) return null;
+        for (let r2 = 0; r2 < 8; r2++) A[r2][r2] *= 1.0001;
+        const d = gauss(A, g);
+        if (!d) return null;
+        hp = hp.map((v, i) => v + d[i]);
+        used = n; rms = Math.sqrt(ss / n);
+        if (Math.max(...d.map(Math.abs)) < 1e-4) break;
+      }
+      const Hn = [hp[0] / S, hp[1] / S, hp[2], hp[3] / S, hp[4] / S, hp[5], hp[6] / S, hp[7] / S, 1];
+      const moveNow = Math.max(...CAL_DST.map(([x, y]) => { const p0 = applyH(H, x, y), p1 = applyH(Hn, x, y); return Math.hypot(p1[0] - p0[0], p1[1] - p0[1]); }));
+      H = Hn;
+      if (moveNow < 0.02) break;
+    }
+    const out = CAL_DST.map(([x, y]) => applyH(H, x, y));
+    // Sicherheitsnetz: nur kleine Korrekturen der Farbpassung übernehmen
+    const shift = Math.max(...out.map((p, i) => Math.hypot(p[0] - pts[i][0], p[1] - pts[i][1])));
+    if (!(shift < (opts.maxShift || Math.max(3, boardRadiusPx(pts) / 60))) || !(rms < 1.2)) return null;
+    return { pts: out, rms, used, shift };
   }
 
   // Die 20 so legen, dass sie im Bild oben ist (Drehung in 36°-Schritten ändert die Farbpassung nicht)
@@ -303,6 +415,10 @@
       const all = [];
       for (let d = 0; d < 36; d += 3) all.push({ d });
       tryCands(all, [0.7, 0.78, 0.86, 0.94, 1.02, 1.1, 1.2, 1.32, 1.45], 6);
+    }
+    if (best.quality >= 0.2) {
+      const e = edgeRefine(maps, best.pts);
+      if (e) { best.pts = e.pts; best.edge = { rms: e.rms, used: e.used }; best.quality = scorePts(m1, best.pts.flat()); }
     }
     best.pts = orientUp(best.pts);
     return best;
@@ -423,5 +539,5 @@
     return { pts: pick.deg ? rotate(pts, pick.deg) : pts, how, deg: pick.deg };
   }
 
-  return { CAL_DST, cameraFromH, chooseRotation, dirOf20, rotate, solveH, applyH, invertH, colorMaps, blurMaps, scoreH, scorePts, refine, autoFind, orientUp, reorient, warpGray, nelderMead };
+  return { CAL_DST, cameraFromH, chooseRotation, dirOf20, rotate, solveH, applyH, invertH, colorMaps, blurMaps, scoreH, scorePts, refine, edgeRefine, autoFind, orientUp, reorient, warpGray, nelderMead };
 });

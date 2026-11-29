@@ -60,6 +60,7 @@ function drawDart(img, tip, dir, val) {
   }
 }
 const det = new Det.DartDetector({}); det.autoTrack = false;
+det.pointBack = 0; // diese Test-Pfeile sind flache Linien, die genau an der Spitze enden (kein Spitzen-Zylinder)
 det.w = W; det.h = Hh; det.setCalibration(imgPts.map(([x, y]) => [x / W, y / Hh])); det.buildMask();
 const cases = [[0,-103,'T20'],[0,-166,'D20'],[110,-20,'T6'],[-60,90,'S'],[0,0,'Bull'],[-130,-40,'S'],[75,140,'D'],[20,40,'S']];
 const refImg = baseImage(6); const ref = Det.makeRef(refImg, W, Hh); det.ref = ref; det.emptyRef = ref; det.phase = 'throw';
