@@ -8,12 +8,14 @@
 
   // Stimme und Tempo werden gespeichert. Ein/Aus NICHT: Browser erlauben Ton erst nach einem Tipp,
   // deshalb startet die Ansage immer aus und wird mit dem Lautsprecher-Knopf (= Tipp) eingeschaltet.
+  // Der Wunsch „Ansage an“ wird gemerkt: beim ersten Tipp auf der Seite (egal wo) schaltet sie sich dann von selbst ein.
   const saved = LSget('ds.speech', {});
-  const state = { enabled: false, voice: saved.voice || 'auto', rate: saved.rate || 1.0 };
-  const persist = () => LSset('ds.speech', { voice: state.voice, rate: state.rate });
+  const state = { enabled: false, voice: saved.voice || 'auto', rate: saved.rate || 1.0, want: saved.want === true };
+  const persist = () => LSset('ds.speech', { voice: state.voice, rate: state.rate, want: state.want });
+  const changed = () => { try { window.dispatchEvent(new Event('speechchange')); } catch (_) {} };
   let voices = [], cloud = { enabled: false, voice: '' };
   const queue = [];
-  let busy = false, unlocked = false, lastEnd = 0;
+  let busy = false, unlocked = false, lastEnd = 0, autoTried = false, autoAt = 0;
   const alive = new Set();          // Chrome verwirft sonst Äußerungen (onend kommt nie) -> Warteschlange hängt
   let cloudFailUntil = 0;           // Server-Stimme nach Fehler/Langsamkeit kurz pausieren
   let busySince = 0;
@@ -54,6 +56,7 @@
 
   // ---------- Entsperren: Browser erlauben Ton erst nach einer Berührung ----------
   function unlock() {
+    if (!state.enabled && state.want && !autoTried) { autoTried = true; autoAt = Date.now(); enable(true); return; }
     if (unlocked) return;
     unlocked = true;
     try { if (synth) { const u = new SpeechSynthesisUtterance(' '); u.volume = 0; synth.speak(u); } } catch (_) {}
@@ -243,14 +246,18 @@
   window.Sound = Sound;
 
   // Einschalten MUSS direkt im Klick passieren: dann gibt der Browser Sprachausgabe und Audio frei.
-  function enable() {
+  // silent = automatisch beim ersten Tipp (gemerkter Wunsch): ohne „Ansage an“, nur stumm freischalten
+  function enable(silent) {
     state.enabled = true;
+    if (silent !== true) { state.want = true; persist(); }
+    autoTried = true;
     unlocked = false; unlock();
     try {
       if (synth) {
         synth.cancel(); if (synth.paused) synth.resume();
         loadVoices();
-        const u = new SpeechSynthesisUtterance('Ansage an');
+        const u = new SpeechSynthesisUtterance(silent === true ? ' ' : 'Ansage an');
+        if (silent === true) u.volume = 0;
         const v = pickVoice();
         if (v) { u.voice = v; u.lang = v.lang; } else u.lang = 'de-DE';
         u.rate = state.rate;
@@ -259,9 +266,12 @@
     } catch (_) {}
     alive.clear(); busy = false; queue.length = 0;
     setTimeout(warmup, 300);
+    changed();
   }
   function disable() {
     state.enabled = false;
+    state.want = false; persist();
+    setTimeout(changed, 0);
     queue.length = 0;
     try { if (synth) synth.cancel(); audio.pause(); } catch (_) {}
     alive.clear(); busy = false;
@@ -272,6 +282,10 @@
     get speaking() { return busy || Date.now() - lastEnd < 500; },
     get talking() { return busy || Date.now() - ttsEnd < 350; }, // nur die Sprachausgabe selbst (ohne Signaltöne)
     get enabled() { return state.enabled; },
+    get wanted() { return state.want; },
+    get autoAt() { return autoAt; }, // Zeitpunkt des automatischen Einschaltens (erster Tipp)
+    // true genau einmal, wenn DIESER Tipp die gemerkte Ansage gerade automatisch eingeschaltet hat
+    consumeAuto() { const r = autoAt && Date.now() - autoAt < 1500; autoAt = 0; return !!r; },
     set enabled(v) { if (v) enable(); else disable(); },
     get voice() { return state.voice; },
     set voice(v) { state.voice = v; persist(); },

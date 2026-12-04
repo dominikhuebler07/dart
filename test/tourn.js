@@ -156,7 +156,13 @@ const sock = (n, uid) => ({ n, readyState: 1, meta: {}, msgs: [], user: { uid: u
   L.handle(phone, { t: 'cam2ctl', phase: 'throw', key: 'k1' });
   assert(cam.last('cam2ctl').phase === 'throw' && !tv.last('cam2ctl'), 'Steuerung nur an die 2. Kamera');
   L.handle(cam, { t: 'cam2dart', dart: { x: 1, y: -100 }, key: 'k1' });
-  assert(phone.last('cam2dart').dart.y === -100, 'Treffer der 2. Kamera kommt an');
+  assert(!phone.last('cam2dart'), 'Treffer ohne Prüf-Nummer (alte Version) wird nicht weitergegeben – nie doppelt zählen');
+  L.handle(phone, { t: 'cam2check', id: 7, key: 'k1', x: 1.5, y: -101, bdir: [0.6, 0.8] });
+  assert(cam.last('cam2check').id === 7 && cam.last('cam2check').x === 1.5 && !tv.last('cam2check'), 'Prüf-Auftrag nur an die Prüf-Kamera');
+  L.handle(cam, { t: 'cam2dart', id: 7, dart: { x: 1, y: -100, bdir: [-0.6, 0.8] }, key: 'k1', q: 0.8 });
+  assert(phone.last('cam2dart').id === 7 && phone.last('cam2dart').dart.y === -100, 'Antwort der Prüf-Kamera kommt an');
+  L.handle(cam, { t: 'cam2dart', id: 8, dart: null, key: 'k1' });
+  assert(phone.last('cam2dart').id === 8 && phone.last('cam2dart').dart === null, '„nichts gesehen“ kommt an');
   // Laptop korrigiert einen Wurf -> geht ans Handy, nur gültige Pfeile, die 2. Kamera darf das nicht
   L.handle(tv, { t: 'dispcmd', cmd: { kind: 'correct', which: 'cur', index: 1, dart: { seg: 20, mult: 3 } } });
   const dc = phone.last('dispcmd');

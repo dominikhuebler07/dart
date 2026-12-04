@@ -77,5 +77,75 @@
     };
   }
 
-  return { sigma, info, combine, createMatcher };
+  // ---------- Prüf-Modus (ab v2.5): nur das Haupt-Handy zählt, die anderen Handys schauen genau hin ----------
+  // Das Haupt-Handy meldet jeden Pfeil (Stelle auf der Scheibe) an alle Prüf-Kameras. Diese sehen gezielt an genau
+  // dieser Stelle nach und antworten mit ihrer Messung (oder „nichts gesehen“). Weil jede Antwort zu genau einem
+  // Pfeil gehört, kann nie ein Pfeil doppelt gezählt werden. Nach spätestens `wait` ms wird gezählt; kommt eine
+  // Antwort später und ändert das Feld, meldet update() die Korrektur.
+  // Antworten, die zu weit von der eigenen Messung liegen (schlechte Kalibrierung der anderen Kamera, anderer
+  // Pfeil), werden verworfen – so kann eine schlechte 2. Kamera das Ergebnis nicht verschlechtern.
+  function gate(m, a) {
+    const s1 = sigma(m.q), s2 = sigma(a.q);
+    return Math.max(6, Math.min(14, 2.5 * Math.hypot(s1.along, s2.along)));
+  }
+  function result(m, answers) {
+    const used = answers.filter((a) => a && !a.unsure && Number.isFinite(a.x) && Math.hypot(a.x - m.x, a.y - m.y) <= gate(m, a));
+    const p = used.length ? combine([m, ...used]) : { x: m.x, y: m.y };
+    const d = Board.score(p.x, p.y);
+    d.x = p.x; d.y = p.y; d.auto = true;
+    if (m.bdir) d.bdir = m.bdir;
+    if (m.unsure && !used.length) d.unsure = true;
+    if (used.length) d.fused = true;
+    if (m.cid) d.cid = m.cid;
+    return { dart: d, used: used.length, seen: answers.filter(Boolean).length, rejected: answers.filter(Boolean).length - used.length };
+  }
+  function createVerifier(o = {}) {
+    const now = o.now || (() => Date.now());
+    const WAIT = o.wait ?? 400;   // so lange höchstens auf die Prüf-Kameras warten
+    const LATE = o.late ?? 2500;  // spätere Antworten korrigieren noch (solange die Aufnahme läuft)
+    let seq = 0;
+    const open = new Map();
+    const label = (d) => (d ? (d.seg === 25 ? (d.mult === 2 ? 'DB' : 'SB') : d.mult + ':' + d.seg) : '');
+    function emit(p) {
+      p.emitted = true;
+      const r = result(p.m, p.answers);
+      r.key = p.key;
+      p.label = label(r.dart);
+      (o.emit || (() => {}))(r.dart, p.id, r);
+    }
+    return {
+      // m: { x, y, bdir, q, … } der Hauptkamera; expect: Anzahl bereiter Prüf-Kameras. Gibt die Prüf-Nummer zurück.
+      main(m, expect, key) {
+        const id = ++seq;
+        const p = { id, m: { ...m }, key, t: now(), expect: expect || 0, answers: [], from: new Set(), emitted: false };
+        open.set(id, p);
+        if (!p.expect) emit(p);
+        return id;
+      },
+      // Antwort einer Prüf-Kamera (a = Messung oder null = nichts gesehen); from = Kennung der Kamera
+      answer(id, a, from) {
+        const p = open.get(id);
+        if (!p || p.from.has(from)) return false;
+        p.from.add(from);
+        p.answers.push(a || null);
+        if (!p.emitted) { if (p.answers.length >= p.expect) emit(p); return true; }
+        const r = result(p.m, p.answers);
+        r.key = p.key;
+        const lb = label(r.dart);
+        if (lb !== p.label) { p.label = lb; (o.update || (() => {}))(r.dart, id, r); }
+        return true;
+      },
+      tick() {
+        const t = now();
+        for (const p of [...open.values()]) {
+          if (!p.emitted && t - p.t >= WAIT) emit(p);
+          if (t - p.t >= LATE || (p.emitted && p.answers.length >= p.expect)) open.delete(p.id);
+        }
+      },
+      reset() { open.clear(); },
+      get pending() { return [...open.values()].filter((p) => !p.emitted).length; },
+    };
+  }
+
+  return { sigma, info, combine, createMatcher, createVerifier, gate, result };
 });

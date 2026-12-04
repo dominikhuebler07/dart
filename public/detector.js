@@ -1872,6 +1872,35 @@
       }
     }
 
+    // Prüf-Kamera (2. Handy): gezielt an einer Stelle nachsehen, die das Haupt-Handy gemeldet hat.
+    // Vergleicht das aktuelle (ruhige) Bild mit dem Bild vor dem Wurf in voller Auflösung, sucht den Pfeil, dessen
+    // Spitze in der Nähe liegt, und misst sie genau. Ändert nichts am Zustand (kein Zählen, keine neue Referenz).
+    // Rückgabe: { x, y, bdir, unsure } in mm auf der Scheibe oder null (nichts Sicheres gesehen).
+    checkAt(bx, by, radius = 25) {
+      if (!this.H || !this.ref || !this.w || this.lost) return null;
+      if (this.stable < 2) return null; // Bild noch in Bewegung (Arm, Pfeil schwingt nach)
+      if (this.avgN >= 2 && this.stable >= 3) this.useAverage();
+      else { this.grab(); this.ensureGray(); }
+      const d = this.diff(this.cur, this.ref, true);
+      const minPx = this.minPx();
+      if (d.count < minPx) return null;
+      let best = null, bestD = radius;
+      for (const g of this.groupDarts(d)) {
+        if (g.length < minPx) break;
+        const r = this.analyze(g, d);
+        if (r.reject || r.L < 0.22 * r.expLen) continue;
+        const [tx, ty] = applyH(this.H, (r.tip[0] + 0.5) / this.w, (r.tip[1] + 0.5) / this.h);
+        const [qx, qy] = applyH(this.H, (r.tip[0] + r.tipDir[0] * 4 + 0.5) / this.w, (r.tip[1] + r.tipDir[1] * 4 + 0.5) / this.h);
+        const bl = Math.hypot(qx - tx, qy - ty) || 1;
+        const bdir = [(qx - tx) / bl, (qy - ty) / bl];
+        const back = (this.tipBias || 0) - (this.pointBack ?? 1.0);
+        const fx = tx + bdir[0] * back, fy = ty + bdir[1] * back;
+        const dist = Math.hypot(fx - bx, fy - by);
+        if (dist < bestD) { bestD = dist; best = { x: fx, y: fy, bdir: [Math.round(bdir[0] * 1000) / 1000, Math.round(bdir[1] * 1000) / 1000], unsure: !!r.unsure, dist }; }
+      }
+      return best;
+    }
+
     // Bildausschnitt um einen erkannten Pfeil merken (vorher/nachher) – für das Erkennungsprotokoll
     capture(tip, label, x, y) {
       const id = (this.capN = (this.capN || 0) + 1);

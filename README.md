@@ -26,10 +26,25 @@ Dazu Statistik (Heatmap, Felder, Average, Doppelquote …), Konten per Google od
 | `public/stats.js` | Statistik erfassen und auswerten |
 | `public/account.js` | Konten, Cloud-Speicher (Statistik + Lernpfad), Rangliste (Firebase) |
 | `public/speech.js` / `voicecmd.js` | Ansage, Sprachbefehle („Hey DartScan“) |
+| `public/help.js` | Spielerklärung (alle Funktionen & Einstellungen) und Erklärmodus (geführte Tour zum Selbermachen) |
 | `public/scrollrail.js` | Scroll-Streifen rechts (normal wischen, ohne das Kamerabild zu berühren) |
 | `public/firebase-config.js` | **Deine Firebase-Zugangsdaten** (nicht im ZIP, bleibt bei dir) |
 | `firestore.rules` | Sicherheitsregeln für die Datenbank (in Firebase einfügen) |
 | `test/` | `npm test`: Regeln, Erkennung, Pfeile ziehen, Online, Turniere, Kopplung, 2 Kameras, Anmeldung, Lernpfad, Sprachbefehle |
+
+## Neu in Version 2.5.1 – Prüf-Kamera statt doppelt zählen
+
+- **Mehrere Handys als Kamera**: Gezählt wird nur noch am Haupt-Handy. Zu jedem Pfeil schickt es die Stelle an alle gekoppelten Prüf-Kameras; die sehen sich genau diesen Punkt in voller Auflösung an (2. Handy filmt mit bis zu 2560 px) und antworten mit ihrer Messung. Jede Antwort gehört zu genau einem Pfeil – **nie mehr doppelt gezählt**. Antworten, die nicht zur Messung des Haupt-Handys passen, werden verworfen (eine schlecht stehende Kamera kann das Ergebnis nicht mehr verschlechtern).
+- **Schnell**: Höchstens 0,4 s wird auf die Prüf-Kameras gewartet. Kommt eine Antwort später und ergibt ein anderes Feld, wird der Pfeil automatisch korrigiert („Korrektur …“) – eine Korrektur von Hand hat immer Vorrang.
+
+## Neu in Version 2.5 – Steuerung am Laptop, Home-Taste, Erklärmodus
+
+- **Laptop/Fernseher steuert alles**: Auch nach dem Spiel lässt sich am gekoppelten Bildschirm alles bedienen – Revanche, neues Spiel mit Modus (301/501/701, Double-/Single-Out), Weiterspielen, Startseite, Statistik, Lektionen starten/fortsetzen und in der Lektion Eintragen/Miss/Zurück/Weiter.
+- **Home-Taste oben in der Mitte**: von überall zur Startseite; ein lokales Spiel bzw. eine laufende Lektion wird gespeichert („Weiterspielen“ / „Lektion fortsetzen“).
+- **Lernmodus repariert**: „Zurück“ startet die Erkennung nicht mehr neu (das führte zu Geister-Pfeilen und hängendem Auto-Weiter), Auto-Weiter nach dem Ziehen zuverlässig (nicht erkannte Pfeile zählen als Miss), klarere Ansagen, Sprachbefehle auch in der Lektion.
+- **Ansage wird gemerkt**: einmal eingeschaltet, schaltet sie sich nach dem Öffnen beim ersten Tipp von selbst wieder ein.
+- **Mehr Sprachbefehle**: viele weitere Schreibweisen von „Hey DartScan“ (Dad Scan, Skän, Scan …), Mundart („weida“, „zruck“, „nix“), „der zweite war Triple 20“, „nicht 4 sondern 18“, „18 statt 4“, „Fehlwurf“, „Revanche“, „Startseite“, „Statistik“, „Ansage aus/an“, „Hilfe“.
+- **Spielerklärung** (Einstellungen und Profil) und **Erklärmodus** (Profil): geführte Tour, bei der jede Funktion erklärt und gleich selbst ausprobiert wird – zählt nicht in die Statistik, kostet keine Coins.
 
 ## Neu in Version 2.4 – genauere Pfeilerkennung
 

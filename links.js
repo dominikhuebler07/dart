@@ -97,8 +97,13 @@ function createLinks(opts = {}) {
         const L = ws.link;
         if (!L || L.role !== 'display' || !L.ctl) return;
         const c = m.cmd || {};
-        const kind = ['correct', 'add', 'remove', 'next', 'undo'].includes(c.kind) ? c.kind : null;
+        const kind = ['correct', 'add', 'remove', 'next', 'undo', 'miss', 'home', 'stats', 'newgame', 'resume', 'rematch', 'learn', 'learnresume', 'learnagain', 'learnnext'].includes(c.kind) ? c.kind : null;
         if (!kind) return;
+        if (!['correct', 'add', 'remove', 'next', 'undo'].includes(kind)) { // Steuerung ohne Pfeil (neues Spiel, Revanche, Statistik …)
+          const start = [101, 201, 301, 501, 701, 901].includes(Number(c.start)) ? Number(c.start) : undefined;
+          send(L.ctl, { t: 'dispcmd', code: L.code, cmd: { kind, start, doubleOut: typeof c.doubleOut === 'boolean' ? c.doubleOut : undefined } });
+          return;
+        }
         const seg = Number(c.dart && c.dart.seg), mult = Number(c.dart && c.dart.mult);
         const dart = (seg === 0 && mult === 0) || (seg >= 1 && seg <= 20 && mult >= 1 && mult <= 3) || (seg === 25 && (mult === 1 || mult === 2)) ? { seg, mult } : null;
         if ((kind === 'correct' || kind === 'add') && !dart) return;
@@ -110,9 +115,18 @@ function createLinks(opts = {}) {
         for (const L of devicesOf(ws, 'cam2')) send(L.device, { t: 'cam2ctl', phase: m.phase, key: m.key });
         return;
       }
-      case 'cam2dart': { // 2. Kamera -> Haupt-Handy: erkannter Pfeil
+      case 'cam2check': { // Haupt-Handy -> alle Prüf-Kameras: „schau dir den Pfeil an dieser Stelle genau an“
+        const x = Number(m.x), y = Number(m.y);
+        if (!Number.isInteger(m.id) || !Number.isFinite(x) || !Number.isFinite(y) || Math.abs(x) > 400 || Math.abs(y) > 400) return;
+        const bdir = Array.isArray(m.bdir) && m.bdir.length === 2 && m.bdir.every(Number.isFinite) ? m.bdir : null;
+        for (const L of devicesOf(ws, 'cam2')) send(L.device, { t: 'cam2check', id: m.id, key: m.key, x, y, bdir });
+        return;
+      }
+      case 'cam2dart': { // Prüf-Kamera -> Haupt-Handy: Antwort auf eine Prüfung (Messung oder null)
         const L = ws.link;
-        if (L && L.role === 'cam2' && L.ctl) send(L.ctl, { t: 'cam2dart', code: L.code, dart: m.dart, key: m.key, q: m.q, ts: now() });
+        if (!(L && L.role === 'cam2' && L.ctl) || !Number.isInteger(m.id)) return; // ohne Prüf-Nummer: alte Version, ignorieren
+        const d = m.dart && Number.isFinite(m.dart.x) && Number.isFinite(m.dart.y) ? { x: m.dart.x, y: m.dart.y, bdir: Array.isArray(m.dart.bdir) ? m.dart.bdir : null, unsure: !!m.dart.unsure } : null;
+        send(L.ctl, { t: 'cam2dart', code: L.code, id: m.id, dart: d, key: m.key, q: Number.isFinite(m.q) ? m.q : null, ts: now() });
         return;
       }
       case 'cam2state': { // 2. Kamera -> Haupt-Handy: bereit / Scheibe verloren
@@ -122,7 +136,7 @@ function createLinks(opts = {}) {
       }
     }
   }
-  const TYPES = new Set(['linknew', 'linkresume', 'linkjoin', 'unlink', 'show', 'dispcmd', 'cam2ctl', 'cam2dart', 'cam2state']);
+  const TYPES = new Set(['linknew', 'linkresume', 'linkjoin', 'unlink', 'show', 'dispcmd', 'cam2ctl', 'cam2check', 'cam2dart', 'cam2state']);
 
   // Kamerabild des Haupt-Handys an seine Bildschirme
   function relay(ws, msg) {

@@ -72,7 +72,7 @@
   // ---------- Würfe aus dem Spiel erfassen ----------
   function track(g) {
     const me = DS.meIndex();
-    if (me < 0 || DS.mode === 'test' || !g) return;
+    if (me < 0 || DS.mode === 'test' || !g || g.tour) return; // Übungsspiel im Erklärmodus zählt nicht
     if (!g.id) g.id = Math.random().toString(36).slice(2, 12);
     const p = g.players[me];
     let rem = g.startScore, changed = false;
@@ -269,13 +269,18 @@
       $('#st-play').onclick = () => { DS.renderHome(); DS.show('home'); };
       return;
     }
+    body.innerHTML = statsHtml(boardMode, false);
+    bindStats(body);
+  }
+  // Statistik als HTML (auch für den gekoppelten Bildschirm – dort ohne Knöpfe, Scheibe als Felder-Grafik)
+  function statsHtml(boardMode, forDisplay) {
     const sm = S.summary(stats);
     const segMax = Math.max(1, ...B.ORDER.map((n) => sm.seg[n] || 0));
     const ringParts = [
       ['Single', sm.rings.S, 'ring-s'], ['Double', sm.rings.D, 'ring-d'], ['Triple', sm.rings.T, 'ring-t'],
       ['Bull', sm.rings.SB + sm.rings.DB, 'ring-b'], ['Miss', sm.rings.M, 'ring-m'],
     ];
-    body.innerHTML = `
+    return `
       <div class="kpis">
         <div class="kpi main"><b>${num(sm.avg)}</b><span>3-Dart-Average</span></div>
         <div class="kpi"><b>${num(sm.f9)}</b><span>First 9</span></div>
@@ -289,10 +294,10 @@
       <section class="panel">
         <div class="panel-head">
           <h3>Wohin du triffst</h3>
-          <div class="seg small" id="st-board-mode">
+          ${forDisplay ? '' : `<div class="seg small" id="st-board-mode">
             <button data-m="heat" class="${boardMode === 'heat' ? 'on' : ''}">Heatmap</button>
             <button data-m="fields" class="${boardMode === 'fields' ? 'on' : ''}">Felder</button>
-          </div>
+          </div>`}
         </div>
         <div class="stat-board">
           <svg viewBox="-200 -200 400 400" class="sb ${boardMode}" id="st-svg">${boardMode === 'fields' ? boardFrame(fieldsSvg(sm)) : B.svg('').replace(/^<svg[^>]*>|<\/svg>$/g, '')}</svg>
@@ -333,7 +338,12 @@
         <div><b>${sm.t60}</b><span>60+</span></div>
       </section>
 
-      <button class="btn ghost wide" id="st-reset">Statistik zurücksetzen</button>`;
+      ${forDisplay ? '' : '<button class="btn ghost wide" id="st-reset">Statistik zurücksetzen</button>'}`;
+  }
+  DS.statsHtml = () => (stats.darts ? statsHtml('fields', true) : '<div class="empty"><h3>Noch keine Würfe erfasst</h3><p>Spiel ein Leg – danach siehst du hier deine Statistik.</p></div>');
+  DS.renderStats = () => { current = 'stats'; renderStats(); };
+  DS.renderProfile = () => renderProfile();
+  function bindStats(body) {
 
     $('#st-board-mode').onclick = (e) => {
       const b = e.target.closest('button[data-m]');
@@ -403,7 +413,16 @@
   function renderProfile() {
     const body = $('#profile-body');
     const sm = S.summary(stats);
-    const settingsBtn = `<section class="panel"><h3>Kamera &amp; Erkennung</h3><p class="muted small">Empfindlichkeit, Ansage, automatisches Weiterschalten und mehr.</p><button class="btn" id="pf-settings">Einstellungen öffnen</button></section>`;
+    const tourDone = LS.get('ds.tourDone', false);
+    const settingsBtn = `<section class="panel tour-panel" id="pf-tourpanel"><h3>Erklärmodus</h3>
+        <p class="muted small">${tourDone ? 'Schon durchgespielt ✓ – du kannst ihn jederzeit wiederholen.' : 'Einmal durchgehen: Jede Funktion wird Schritt für Schritt erklärt, und du probierst sie gleich selbst aus. Dauert etwa 3 Minuten, zählt nicht in deine Statistik und kostet keine Coins.'}</p>
+        <div class="row"><button class="btn ${tourDone ? '' : 'cta'}" id="pf-tour">${tourDone ? 'Nochmal starten' : 'Erklärmodus starten'}</button><button class="btn" id="pf-help">Spielerklärung lesen</button></div></section>
+      <section class="panel"><h3>Kamera &amp; Erkennung</h3><p class="muted small">Empfindlichkeit, Ansage, automatisches Weiterschalten und mehr.</p><button class="btn" id="pf-settings">Einstellungen öffnen</button></section>`;
+    const bindGuide = () => {
+      const t = $('#pf-tour'), h = $('#pf-help');
+      if (t) t.onclick = () => window.Tour && window.Tour.start();
+      if (h) h.onclick = () => window.Help && window.Help.open();
+    };
     if (!acct().available) {
       body.innerHTML = `<section class="panel">
           <h3>Konten sind noch nicht eingerichtet</h3>
@@ -411,6 +430,7 @@
           ${acct().error ? `<p class="err">${esc(acct().error)}</p>` : ''}
         </section>${settingsBtn}`;
       $('#pf-settings').onclick = DS.openSettings;
+      bindGuide();
       return;
     }
     if (!user) {
@@ -457,6 +477,7 @@
         } catch (x) { err(x.message); btn.disabled = false; }
       };
       $('#pf-settings').onclick = DS.openSettings;
+      bindGuide();
       return;
     }
     const syncText = { ok: 'Gesichert ✓', pending: 'Wird gesichert …', error: 'Nicht gesichert: ' + sync.msg, local: '' }[sync.state] || '';
@@ -483,6 +504,7 @@
     };
     $('#pf-logout').onclick = () => acct().signOut();
     $('#pf-settings').onclick = DS.openSettings;
+    bindGuide();
   }
 
   renderChip();

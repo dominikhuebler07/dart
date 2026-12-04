@@ -30,7 +30,7 @@
     const html = devices.length ? devices.map((d) => {
       const st = d.role === 'cam2' ? cam2State.get(d.code) : null;
       const sub = !d.online ? 'getrennt – verbindet sich wieder' : d.role === 'cam2' ? (st && st.ready ? 'bereit, Scheibe erkannt ✓' : 'sucht die Scheibe …') : 'verbunden ✓';
-      return `<li><span><b>${d.role === 'cam2' ? '2. Kamera' : 'Bildschirm'}</b> <span class="muted small">${esc(sub)}</span></span><button type="button" class="btn ghost small-btn" data-unlink="${d.code}">Trennen</button></li>`;
+      return `<li><span><b>${d.role === 'cam2' ? 'Prüf-Kamera' : 'Bildschirm'}</b> <span class="muted small">${esc(sub)}</span></span><button type="button" class="btn ghost small-btn" data-unlink="${d.code}">Trennen</button></li>`;
     }).join('') : '';
     for (const sel of ['#dv-list', '#lk-list']) { const el = $(sel); if (el) el.innerHTML = html; }
   }
@@ -51,7 +51,7 @@
   }
   net.on('linkok', (m) => {
     if (m.ctlToken) { ctlToken = m.ctlToken; sessionStorage.setItem('ds.ctlToken', ctlToken); }
-    if (!m.resumed) { toast(m.role === 'cam2' ? '2. Kamera gekoppelt ✓' : 'Bildschirm gekoppelt ✓ – Spielstand erscheint dort'); window.Sound && window.Sound.ok(); }
+    if (!m.resumed) { toast(m.role === 'cam2' ? 'Prüf-Kamera gekoppelt ✓ – sie schaut sich jeden Pfeil genau an' : 'Bildschirm gekoppelt ✓ – Spielstand erscheint dort'); window.Sound && window.Sound.ok(); }
     $('#dv-code').value = ''; $('#lk-code').value = '';
     pushState(true);
   });
@@ -104,6 +104,8 @@
       turn: { darts: t.darts.map(dmap), total, bust: !!t.bust, won: !!t.won, done: Game.turnComplete(g) },
       hist: visits(g, meI), edit: !!(DS.canEdit && DS.canEdit()),
       checkout: co, winner: winner ? winner.name : null, room: DS.room ? DS.room.code : null,
+      canRematch: !!(DS.canRematch && DS.canRematch()), tourn: !!(DS.room && DS.room.tourn),
+      winSub: winner ? (() => { const st = Game.stats(g, g.players.indexOf(winner)); return `${st.darts} Pfeile · Ø ${st.avg.toFixed(1).replace('.', ',')}`; })() : '',
     };
   }
   let learnSnap = null;
@@ -113,6 +115,7 @@
       label: $('#lp-tlabel').textContent, target: $('#lp-tval').textContent, sub: $('#lp-tsub').textContent,
       metric: $('#lp-metric').textContent, need: $('#lp-need').textContent, progress: parseFloat($('#lp-bar').style.width) || 0,
       darts: [...document.querySelectorAll('#lp-darts .chip')].map((c) => (c.classList.contains('filled') ? c.firstChild.textContent : '')),
+      info: DS.learnInfo ? DS.learnInfo() : null,
     };
     pushState(false);
   });
@@ -127,7 +130,10 @@
       const screenName = document.querySelector('.screen:not(.hidden)');
       const scr = screenName ? screenName.id.replace('screen-', '') : '';
       let state = scr === 'learnplay' && learnSnap ? learnSnap : (scr === 'game' ? gameState() : null);
+      if (state && state.kind === 'learn' && DS.learnInfo) state.info = DS.learnInfo();
+      if (!state && scr === 'stats' && DS.statsHtml) state = { kind: 'stats', html: DS.statsHtml() };
       if (!state) state = { kind: 'idle', screen: scr };
+      if (state.kind === 'idle' && DS.homeInfo) try { state.home = DS.homeInfo(); } catch (_) {}
       state.say = sayQueue.slice(-4);
       try { if (DS.diag) state.diag = DS.diag(); } catch (_) {}
       net.send({ t: 'show', state });
@@ -137,33 +143,53 @@
   // regelmäßig auffrischen (falls der Bildschirm neu lädt)
   setInterval(() => { if (DS.linkCount) { sayQueue = sayQueue.filter((s) => s.id > sayId - 4); pushState(false); } }, 2000);
 
-  // ---------- 2. Kamera verrechnen ----------
-  const matcher = window.Fuse.createMatcher({
-    emit: (d, src) => {
-      DS.acceptDart(d, null);
-      if (src === 'zweite') toast('Treffer von der 2. Kamera ✓', 1800);
+  // ---------- Prüf-Kameras (2., 3. … Handy) ----------
+  // Nur das Haupt-Handy zählt Pfeile. Zu jedem erkannten Pfeil schickt es die Stelle an die Prüf-Kameras; die
+  // schauen in voller Auflösung genau dort hin und antworten. Ihre Messungen werden mit der eigenen verrechnet –
+  // passt eine Antwort nicht (zu weit weg), wird sie verworfen. So wird nie doppelt gezählt.
+  const fuseStats = { checks: 0, answered: 0, used: 0, rejected: 0, fixed: 0 };
+  const refs = new Map(), infos = new Map();
+  const verifier = window.Fuse.createVerifier({
+    emit: (d, id, r) => {
+      const info = infos.get(id); infos.delete(id);
+      if (String(DS.turnKey() || '') !== String(r.key)) return; // Aufnahme ist schon vorbei
+      refs.set(id, { key: r.key, i: DS.dartCount ? DS.dartCount() : 0, seg: d.seg, mult: d.mult });
+      if (r.used) fuseStats.used++;
+      fuseStats.rejected += r.rejected;
+      DS.acceptDart(d, info || null);
+    },
+    update: (d, id, r) => {
+      const ref = refs.get(id);
+      if (!ref || !DS.fixDart) return;
+      if (DS.fixDart(ref, d)) { ref.seg = d.seg; ref.mult = d.mult; fuseStats.fixed++; }
+      if (r.used) fuseStats.used++;
     },
   });
-  setInterval(() => matcher.tick(), 100);
-  const cam2Ready = () => devices.some((d) => d.role === 'cam2' && d.online && (cam2State.get(d.code) || {}).ready);
+  setInterval(() => verifier.tick(), 50);
+  const readyCams = () => devices.filter((d) => d.role === 'cam2' && d.online && (cam2State.get(d.code) || {}).ready);
   DS.fuse = {
-    active: () => role === 'main' && cam2Ready(),
+    active: () => role === 'main' && readyCams().length > 0,
     main: (d, info) => {
       const q = DS.detector.qualityInfo ? (DS.detector.qualityInfo() || {}).mmPerPx : null;
-      matcher.main({ ...d, q, info });
+      const key = String(DS.turnKey() || '');
+      const id = verifier.main({ ...d, q }, readyCams().length, key);
+      infos.set(id, info);
+      fuseStats.checks++;
+      net.send({ t: 'cam2check', id, key, x: d.x, y: d.y, bdir: d.bdir || null });
     },
+    get stats() { return { ...fuseStats }; },
   };
   net.on('cam2state', (m) => { cam2State.set(m.code, { ready: m.ready, q: m.q, ts: Date.now() }); renderDeviceLists(); });
   net.on('cam2dart', (m) => {
-    if (m.key !== ctlKey || !m.dart || !Number.isFinite(m.dart.x)) return;
-    matcher.help({ x: m.dart.x, y: m.dart.y, bdir: m.dart.bdir, q: m.q });
+    if (role !== 'main' || !Number.isInteger(m.id)) return;
+    if (m.dart) fuseStats.answered++;
+    verifier.answer(m.id, m.dart ? { ...m.dart, q: m.q } : null, m.code);
   });
-  // Aufnahme-Phase an die 2. Kamera melden
+  // Aufnahme-Phase an die Prüf-Kameras melden
   let ctlKey = null, ctlPhase = null;
   setInterval(() => {
     if (role !== 'main' || !devices.some((d) => d.role === 'cam2')) return;
     const key = String(DS.turnKey() || ''), phase = DS.detector.phase;
-    if (key !== ctlKey) matcher.reset();
     if (key !== ctlKey || phase !== ctlPhase) { ctlKey = key; ctlPhase = phase; net.send({ t: 'cam2ctl', phase, key }); }
   }, 200);
   setInterval(() => { if (role === 'main' && devices.some((d) => d.role === 'cam2')) net.send({ t: 'cam2ctl', phase: ctlPhase, key: ctlKey }); }, 5000);
@@ -197,7 +223,15 @@
   net.on('ctloffline', () => { if (role === 'cam2') cam2Status('Haupt-Handy gerade nicht verbunden …'); if (role === 'display') { disp.offline = true; renderDisplay(); } });
 
   // ---------- Bildschirm ----------
-  const disp = { el: null, linked: false, state: null, img: null, lastSay: 0, sound: false, offline: false };
+  const disp = { el: null, linked: false, state: null, img: null, lastSay: 0, sound: false, offline: false, sel: { start: null, doubleOut: null } };
+  // Statistik-HTML vom Handy: nur Darstellung übernehmen (keine Skripte/Ereignisse)
+  function clean(html) {
+    const t = document.createElement('template');
+    t.innerHTML = String(html || '');
+    t.content.querySelectorAll('script,iframe,object,embed,link,meta,style,form,input,button').forEach((n) => n.remove());
+    t.content.querySelectorAll('*').forEach((n) => { for (const a of [...n.attributes]) if (/^on/i.test(a.name) || /^\s*javascript:/i.test(a.value)) n.removeAttribute(a.name); });
+    return t.innerHTML;
+  }
   function openDisplay() {
     if (!disp.el) {
       disp.el = document.createElement('div');
@@ -209,11 +243,26 @@
         if (pk) { onPick(pk.dataset.pick); return; }
         const dt = e.target.closest('[data-edit]');
         if (dt) { openPicker(dt.dataset.edit); return; }
+        const ds = e.target.closest('[data-dstart]');
+        if (ds) { disp.sel.start = Number(ds.dataset.dstart); renderDisplay(); return; }
+        const dout = e.target.closest('[data-dout]');
+        if (dout) { disp.sel.doubleOut = dout.dataset.dout === '1'; renderDisplay(); return; }
         const ac = e.target.closest('[data-act]');
-        if (ac) { net.send({ t: 'dispcmd', cmd: { kind: ac.dataset.act } }); window.Sound && window.Sound.tap(); return; }
+        if (ac) {
+          const cmd = { kind: ac.dataset.act };
+          if (cmd.kind === 'newgame') {
+            const h = disp.state && disp.state.home;
+            cmd.start = disp.sel.start || (h && h.startScore) || 501;
+            cmd.doubleOut = disp.sel.doubleOut == null ? (h ? h.doubleOut : true) : disp.sel.doubleOut;
+            disp.sel = { start: null, doubleOut: null };
+          }
+          net.send({ t: 'dispcmd', cmd }); window.Sound && window.Sound.tap();
+          ac.classList.add('sent'); setTimeout(() => ac.classList.remove('sent'), 600);
+          return;
+        }
         if (e.target.closest('#dp-sound')) {
-          disp.sound = !disp.sound;
-          if (disp.sound) window.Speech.enable(); else window.Speech.disable();
+          if (window.Speech.enabled && window.Speech.consumeAuto()) disp.sound = true; // gerade automatisch eingeschaltet
+          else { disp.sound = !disp.sound; if (disp.sound) window.Speech.enable(); else window.Speech.disable(); }
           renderDisplay();
         } else if (e.target.closest('#dp-full')) {
           const d = document.documentElement;
@@ -227,6 +276,8 @@
       });
     }
     document.body.classList.add('display-mode');
+    disp.sound = !!(window.Speech && window.Speech.enabled);
+    window.addEventListener('speechchange', () => { const on = !!window.Speech.enabled; if (on !== disp.sound) { disp.sound = on; renderDisplay(); } });
     startDevice('display');
     renderDisplay();
     requestWake();
@@ -236,10 +287,10 @@
   let picker = null;
   function openPicker(edit) {
     const s = disp.state;
-    if (!s || s.kind !== 'game') return;
+    if (!s || (s.kind !== 'game' && !(s.kind === 'learn' && (edit === 'add' || edit.startsWith('cur:'))))) return;
     const [which, i] = edit.split(':');
     let title = 'Pfeil eintragen', cur = null;
-    if (which === 'cur') { cur = s.turn.darts[+i]; title = `Pfeil ${+i + 1} korrigieren`; }
+    if (which === 'cur') { cur = s.kind === 'learn' ? (s.darts[+i] ? { l: s.darts[+i] } : null) : s.turn.darts[+i]; title = `Pfeil ${+i + 1} korrigieren`; }
     else if (which === 'last') { cur = s.hist[0] && s.hist[0].darts[+i]; title = `${s.hist[0] ? s.hist[0].p + ': ' : ''}Pfeil ${+i + 1} korrigieren`; }
     picker = { which, index: i == null ? null : +i, mult: 1 };
     const div = document.createElement('div');
@@ -322,7 +373,7 @@
   function renderDisplay() {
     if (!disp.el) return;
     const top = `<div class="dp-bar"><span class="dp-brand"><img src="logo.svg" alt="" width="34" height="34"/>DartScan</span>
-      <span class="dp-tools"><button id="dp-sound" class="dp-btn ${disp.sound ? 'on' : ''}">${disp.sound ? 'Ton an' : 'Ton aus'}</button><button id="dp-full" class="dp-btn">Vollbild</button><button id="dp-exit" class="dp-btn">Beenden</button></span></div>`;
+      <span class="dp-tools">${disp.linked && !disp.offline ? `<button data-act="home" class="dp-btn dp-nav">⌂ Startseite</button><button data-act="stats" class="dp-btn dp-nav">Statistik</button>` : ''}<button id="dp-sound" class="dp-btn ${disp.sound ? 'on' : ''}">${disp.sound ? 'Ton an' : 'Ton aus'}</button><button id="dp-full" class="dp-btn">Vollbild</button><button id="dp-exit" class="dp-btn">Beenden</button></span></div>`;
     if (!disp.linked) {
       const code = disp.code || '·····';
       let qr = '';
@@ -337,13 +388,33 @@
     const s = disp.state;
     let body = '';
     if (!s || s.kind === 'idle') {
-      body = `<div class="dp-idle"><h1>Gekoppelt ✓</h1><p>${disp.offline ? 'Das Handy ist gerade nicht verbunden …' : 'Starte am Handy ein Spiel – der Spielstand erscheint hier.'}</p>${disp.img ? '<img id="dp-img" class="dp-idle-img" alt="Kamerabild"/>' : ''}</div>`;
+      const h = s && s.home;
+      if (h && !disp.offline) {
+        const st = disp.sel.start || h.startScore, dout = disp.sel.doubleOut == null ? h.doubleOut : disp.sel.doubleOut;
+        body = `<div class="dp-grid"><div class="dp-main"><div class="dp-home">
+          <div class="dp-home-t"><h1>Neues Spiel</h1><span class="muted">Gekoppelt ✓ – alles lässt sich hier am Bildschirm steuern</span></div>
+          ${h.online ? '<p class="dp-note">Am Handy läuft gerade ein Online-Spiel.</p>' : ''}
+          <div class="dp-seg">${[301, 501, 701].map((v) => `<button data-dstart="${v}" class="${v === st ? 'on' : ''}">${v}</button>`).join('')}</div>
+          <div class="dp-seg">${[[1, 'Double-Out'], [0, 'Single-Out']].map(([v, l]) => `<button data-dout="${v}" class="${!!v === dout ? 'on' : ''}">${l}</button>`).join('')}</div>
+          <div class="dp-plist">${h.players.map((n) => `<span>${esc(n)}</span>`).join('')}</div>
+          <button data-act="newgame" class="dp-btn big on">Spiel starten</button>
+          <div class="dp-more">
+            ${h.resume ? `<button data-act="resume" class="dp-btn wide"><b>Weiterspielen</b> <span>${h.resume.map((p) => `${esc(p.name)} ${p.score}`).join(' · ')}</span></button>` : ''}
+            ${h.learnResume && h.learnOk ? `<button data-act="learnresume" class="dp-btn wide"><b>Lektion fortsetzen</b> <span>${esc(h.learnResume)}</span></button>` : ''}
+            ${h.lesson && h.learnOk ? `<button data-act="learn" class="dp-btn wide"><b>Lernpfad</b> <span>${esc(h.lesson.stage)}: ${esc(h.lesson.title)}</span></button>` : ''}
+            <button data-act="stats" class="dp-btn wide"><b>Statistik</b> <span>Average, Doppelquote, Heatmap</span></button>
+          </div></div></div>
+          <div class="dp-side"><img id="dp-img" class="dp-cam" alt="Kamerabild"/></div></div>`;
+      } else body = `<div class="dp-idle"><h1>Gekoppelt ✓</h1><p>${disp.offline ? 'Das Handy ist gerade nicht verbunden …' : 'Starte am Handy ein Spiel – der Spielstand erscheint hier.'}</p>${disp.img ? '<img id="dp-img" class="dp-idle-img" alt="Kamerabild"/>' : ''}</div>`;
+    } else if (s.kind === 'stats') {
+      body = `<div class="dp-stats"><div class="dp-stats-head"><h1>Statistik</h1><button data-act="home" class="dp-btn on">Zur Startseite</button></div><div class="dp-stats-body">${clean(s.html)}</div></div>`;
     } else if (s.kind === 'learn') {
       body = `<div class="dp-grid"><div class="dp-main"><div class="dp-learn">
         <small>${esc(s.stage)}</small><h1>${esc(s.title)}</h1>
         <div class="dp-tlabel">${esc(s.label)}</div><div class="dp-target">${esc(s.target)}</div><div class="dp-tsub">${esc(s.sub)}</div>
         <div class="dp-prog"><i style="width:${s.progress}%"></i></div><div class="dp-metric">${esc(s.metric)} · ${esc(s.need)}</div>
-        <div class="dp-darts">${[0, 1, 2].map((i) => `<div class="dp-dart ${s.darts[i] ? 'f' : ''}">${esc(s.darts[i] || '–')}</div>`).join('')}</div></div></div>
+        <div class="dp-darts">${[0, 1, 2].map((i) => { const ed = s.darts[i] && s.info && !s.info.finished ? ` data-edit="cur:${i}" title="Antippen zum Korrigieren"` : ''; return `<div class="dp-dart ${s.darts[i] ? 'f' : ''} ${ed ? 'ed' : ''}"${ed}>${esc(s.darts[i] || '–')}</div>`; }).join('')}</div>
+        ${learnActs(s.info)}</div></div>
         <div class="dp-side"><img id="dp-img" class="dp-cam" alt="Kamerabild"/></div></div>`;
     } else {
       const cur = s.players[s.current];
@@ -355,7 +426,8 @@
           <div class="dp-darts">${[0, 1, 2].map((i) => { const d = s.turn.darts[i]; const ed = d && s.edit ? ` data-edit="cur:${i}" title="Antippen zum Korrigieren"` : ''; return `<div class="dp-dart ${d ? 'f' : ''} ${d && d.m === 3 ? 't' : d && d.m === 2 ? 'd' : ''} ${ed ? 'ed' : ''}"${ed}>${d ? esc(d.l) : '–'}</div>`; }).join('')}
             <div class="dp-total ${s.turn.total === 180 ? 'max' : ''}">${s.turn.bust ? 'Bust' : s.turn.total || ''}</div></div>
           <div class="dp-co">${s.checkout ? 'Finish: ' + s.checkout.map((c) => `<b>${esc(c)}</b>`).join(' ') : s.turn.done && !s.winner ? 'Pfeile ziehen …' : ''}</div>
-          ${s.edit && !s.winner ? `<div class="dp-acts">${s.turn.darts.length < 3 && !s.turn.done ? '<button data-edit="add" class="dp-btn">+ Pfeil eintragen</button>' : ''}<button data-act="undo" class="dp-btn">↶ Zurück</button><button data-act="next" class="dp-btn on">Weiter →</button></div>` : ''}</div>
+          ${s.edit && !s.winner ? `<div class="dp-acts">${s.turn.darts.length < 3 && !s.turn.done ? '<button data-edit="add" class="dp-btn">+ Pfeil eintragen</button><button data-act="miss" class="dp-btn">Miss</button>' : ''}<button data-act="undo" class="dp-btn">↶ Zurück</button><button data-act="next" class="dp-btn on">Weiter →</button></div>` : ''}
+          ${s.winner ? `<div class="dp-win"><div class="dp-win-sub">${esc(s.winSub || '')}</div><div class="dp-acts">${s.canRematch ? '<button data-act="rematch" class="dp-btn big on">Revanche</button>' : ''}${s.tourn ? '' : '<button data-act="home" class="dp-btn big">Neues Spiel</button>'}<button data-act="stats" class="dp-btn">Statistik</button>${s.edit && !s.tourn ? '<button data-act="undo" class="dp-btn">↶ Letzten Pfeil zurück</button>' : ''}</div></div>` : ''}</div>
         ${histHtml(s)}
       </div>
       <div class="dp-side"><img id="dp-img" class="dp-cam" alt="Kamerabild"/><div class="dp-board ${s.turn.darts.length ? '' : 'old'}">${boardSvg(s.turn.darts.length ? s.turn.darts : (s.hist && s.hist[0] ? s.hist[0].darts : []))}</div>
@@ -368,10 +440,21 @@
     if (im) { if (disp.img) im.src = disp.img; else im.classList.add('empty'); }
   }
 
+  function learnActs(info) {
+    if (!info) return '';
+    if (info.finished) {
+      return `<div class="dp-win"><div class="dp-win-t">${info.passed ? (info.stars === 3 ? 'Perfekt!' : 'Bestanden!') : 'Noch nicht geschafft'} ${'★'.repeat(info.stars)}${'☆'.repeat(3 - info.stars)}</div>
+        <div class="dp-win-sub">${esc(info.result)}</div>
+        <div class="dp-acts">${info.nextTitle ? `<button data-act="learnnext" class="dp-btn big on">Nächste Lektion: ${esc(info.nextTitle)}</button>` : ''}<button data-act="learnagain" class="dp-btn big ${info.nextTitle ? '' : 'on'}">Nochmal</button><button data-act="home" class="dp-btn">Startseite</button></div></div>`;
+    }
+    return `<div class="dp-acts">${info.curDone ? '' : '<button data-edit="add" class="dp-btn">+ Pfeil eintragen</button><button data-act="miss" class="dp-btn">Miss</button>'}${info.canUndo ? '<button data-act="undo" class="dp-btn">↶ Zurück</button>' : ''}${info.cur ? '<button data-act="next" class="dp-btn on">Weiter →</button>' : ''}</div>`;
+  }
+
   // ---------- 2. Kamera (zweites Handy) ----------
   function cam2Status(t) { $('#c2-state').innerHTML = `<div class="tl-info">${esc(t)}</div>`; }
   async function openCam2() {
     DS.setMode('cam2');
+    DS.detector.procW = 1920; // Prüf-Kamera: volle Auflösung (wird bei langsamen Handys automatisch gesenkt)
     DS.show('cam2');
     startDevice('cam2');
     await DS.camOn();
@@ -381,14 +464,37 @@
   net.on('cam2ctl', (m) => {
     if (role !== 'cam2') return;
     const det = DS.detector;
-    if (m.key !== c2key) { c2key = m.key; if (det.H) det.startTurn(); }
+    if (m.key !== c2key) { c2key = m.key; c2seen = []; c2claimed = []; if (det.H) det.startTurn(); }
     det.phase = m.phase === 'throw' ? 'throw' : m.phase === 'pull' ? 'pull' : 'idle';
   });
+  // Eigene Erkennungen werden nur gemerkt (nicht gezählt!) und dienen als Antwort, wenn das Haupt-Handy fragt
+  let c2seen = [], c2checked = 0, c2claimed = [];
   DS.cam2Dart = (d) => {
     if (role !== 'cam2') return;
-    const q = (DS.detector.qualityInfo() || {}).mmPerPx;
-    net.send({ t: 'cam2dart', dart: { x: d.x, y: d.y, bdir: d.bdir }, q, key: c2key });
+    // schon per gezieltem Nachsehen beantwortet? Dann ist es derselbe Pfeil – nicht nochmal als Antwort verwenden
+    const used = c2claimed.some((c) => Date.now() - c.t < 8000 && Math.hypot(c.x - d.x, c.y - d.y) < 6);
+    c2seen.push({ x: d.x, y: d.y, bdir: d.bdir, unsure: !!d.unsure, t: Date.now(), used });
+    if (c2seen.length > 12) c2seen.shift();
   };
+  net.on('cam2check', (m) => {
+    if (role !== 'cam2') return;
+    const det = DS.detector;
+    const q = (det.qualityInfo() || {}).mmPerPx;
+    let tries = 0;
+    const look = () => {
+      // 1) schon selbst gesehen? 2) sonst gezielt an der Stelle nachsehen (volle Auflösung)
+      let best = null, bd = 25;
+      for (const s of c2seen) { if (s.used || Date.now() - s.t > 8000) continue; const dd = Math.hypot(s.x - m.x, s.y - m.y); if (dd < bd) { bd = dd; best = s; } }
+      let a = null;
+      if (best) { best.used = true; a = { x: best.x, y: best.y, bdir: best.bdir, unsure: best.unsure }; }
+      else { const r = det.checkAt && det.checkAt(m.x, m.y, 25); if (r) { a = { x: r.x, y: r.y, bdir: r.bdir, unsure: r.unsure }; c2claimed.push({ x: r.x, y: r.y, t: Date.now() }); if (c2claimed.length > 12) c2claimed.shift(); } }
+      if (!a && ++tries <= 6) { setTimeout(look, 60); return; } // Bild noch unruhig oder eigene Auswertung läuft gleich – kurz nochmal
+      if (a) c2checked++;
+      net.send({ t: 'cam2dart', id: m.id, key: m.key, dart: a, q });
+      cam2Status(`Gekoppelt ✓ – prüft jeden Pfeil (${c2checked} geprüft)`);
+    };
+    look();
+  });
   setInterval(() => {
     if (role !== 'cam2') return;
     const det = DS.detector;

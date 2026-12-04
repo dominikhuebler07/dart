@@ -42,7 +42,16 @@ function boardColor(bx, by, opts) {
     const k = Math.round(ang / 18) % 20;
     let da = ang - k * 18; if (da > 180) da -= 360; if (da < -180) da += 360;
     const lat = (da * Math.PI / 180) * r; // seitlicher Abstand in mm
-    if (r > 187 && r < 205 && ((lat > -6.5 && lat < -3.5) || (lat > 1.5 && lat < 4.5 && (k % 3 !== 0 || r < 196)))) c = COL.num;
+    if (opts.numTex) {
+      // echte Ziffern aus einer Textur (Scheibenebene, mm): opts.numTex = { data, size, mmPerPx }
+      const T = opts.numTex, px = bx / T.mmPerPx + T.size / 2, py = by / T.mmPerPx + T.size / 2;
+      const x0 = Math.floor(px), y0 = Math.floor(py);
+      if (x0 >= 0 && y0 >= 0 && x0 < T.size - 1 && y0 < T.size - 1) {
+        const fx = px - x0, fy = py - y0, D = T.data, S0 = T.size;
+        const v = ((D[y0 * S0 + x0] * (1 - fx) + D[y0 * S0 + x0 + 1] * fx) * (1 - fy) + (D[(y0 + 1) * S0 + x0] * (1 - fx) + D[(y0 + 1) * S0 + x0 + 1] * fx) * fy) / 255;
+        if (v > 0) c = [c[0] * (1 - v) + COL.num[0] * v, c[1] * (1 - v) + COL.num[1] * v, c[2] * (1 - v) + COL.num[2] * v];
+      }
+    } else if (r > 187 && r < 205 && ((lat > -6.5 && lat < -3.5) || (lat > 1.5 && lat < 4.5 && (k % 3 !== 0 || r < 196)))) c = COL.num;
     if (Math.abs(r - 184.5) < 0.45) c = COL.wire; // Zahlenring-Draht
   } else {
     const d = Board.score(bx, by);
@@ -71,7 +80,9 @@ function boardColor(bx, by, opts) {
 }
 
 // ---------- Kamera ----------
-function camera({ w, h, f, pos, look = [0, 0, 0], roll = 0 }) {
+function camera({ w, h, f, pos, look = [0, 0, 0], roll = 0, cx, cy }) {
+  if (cx == null) cx = w / 2;
+  if (cy == null) cy = h / 2;
   const sub = (a, b) => [a[0] - b[0], a[1] - b[1], a[2] - b[2]];
   const cross = (a, b) => [a[1] * b[2] - a[2] * b[1], a[2] * b[0] - a[0] * b[2], a[0] * b[1] - a[1] * b[0]];
   const nrm = (a) => { const l = Math.hypot(...a); return a.map((v) => v / l); };
@@ -81,12 +92,12 @@ function camera({ w, h, f, pos, look = [0, 0, 0], roll = 0 }) {
   const project = (X) => {
     const d = sub(X, pos);
     const P = [xc, yc, zc].map((r) => r[0] * d[0] + r[1] * d[1] + r[2] * d[2]);
-    return [(f * P[0]) / P[2] + w / 2, (f * P[1]) / P[2] + h / 2, P[2]];
+    return [(f * P[0]) / P[2] + cx, (f * P[1]) / P[2] + cy, P[2]];
   };
   const imgPts = F.CAL_DST.map(([x, y]) => project([x, y, 0]).slice(0, 2));
   const Hb2i = F.solveH(F.CAL_DST, imgPts), Hi2b = F.invertH(Hb2i);
   // Sehstrahl durch einen Bildpunkt (kontinuierliche Koordinaten, Pixelmitte bei +0,5) in Welt-Richtung
-  const ray = (u, v) => { const a = (u - w / 2) / f, b = (v - h / 2) / f; return [0, 1, 2].map((i) => xc[i] * a + yc[i] * b + zc[i]); };
+  const ray = (u, v) => { const a = (u - cx) / f, b = (v - cy) / f; return [0, 1, 2].map((i) => xc[i] * a + yc[i] * b + zc[i]); };
   return { w, h, f, pos, project, imgPts, Hb2i, Hi2b, ray };
 }
 
@@ -365,4 +376,4 @@ function dartDir(rnd, opts = {}) {
   return d.map((v) => v / l);
 }
 
-module.exports = { camera, renderBoard, drawDart, toFrame, prepFrame, noiseFrame, subsampleChroma, dartDir, mulberry, gauss, boardColor };
+module.exports = { COL, camera, renderBoard, drawDart, toFrame, prepFrame, noiseFrame, subsampleChroma, dartDir, mulberry, gauss, boardColor };

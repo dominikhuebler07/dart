@@ -53,6 +53,8 @@
   document.addEventListener('click', (e) => {
     const b = e.target.closest('[data-voice]');
     if (!b || !window.Speech) return;
+    // Dieser Tipp hat die gemerkte Ansage gerade erst automatisch eingeschaltet -> nicht gleich wieder aus
+    if (window.Speech.enabled && window.Speech.consumeAuto()) { window.Speech.say('Ansage an', { interrupt: true }); renderVoiceBtns(); return; }
     if (window.Speech.enabled) { window.Speech.disable(); toast('Ansage aus'); }
     else window.Speech.enable(); // spricht sofort „Ansage an“ – direkt im Tipp, sonst blockiert der Browser
     renderVoiceBtns();
@@ -76,6 +78,10 @@
     // Tab-Leiste: im Spiel ausgeblendet (volle Konzentration), sonst passenden Tab markieren
     const tab = { home: 'home', local: 'home', online: 'home', queue: 'home', lobby: 'home', cam: 'home', learn: 'home', learnplay: 'home', tourn: 'home', tlobby: 'home', devices: 'home', cam2: 'home', stats: 'stats', rank: 'rank', profile: 'profile' }[name];
     document.body.classList.toggle('in-game', name === 'game' || name === 'learnplay');
+    $('#btn-homec').classList.toggle('hidden', name === 'home');
+    // Sprachbefehle gibt es im Spiel und in der Lektion: Knopf und Untertitel wandern mit
+    if (name === 'learnplay') { $('#screen-learnplay .lp-head').insertBefore($('#b-mic'), $('#screen-learnplay .lp-head [data-voice]')); $('#screen-learnplay .lp-head').after($('#mic-caption')); }
+    else if (name === 'game') { $('#screen-game .head-btns').appendChild($('#b-mic')); $('#screen-game .game-head').after($('#mic-caption')); }
     $$('#tabbar button').forEach((b) => b.classList.toggle('on', b.dataset.tab === tab));
     window.scrollTo(0, 0);
     updateZoomRow();
@@ -175,13 +181,18 @@
   window.DS.payRound = payRound;
 
   $('#start-local').onclick = () => {
-    if (!payRound('lokal')) return;
+    const tour = !!(window.Tour && window.Tour.active); // Übungsspiel im Erklärmodus: gratis, zählt nicht
+    if (!tour && !payRound('lokal')) return;
     const players = localNames.map((n, i) => ({ id: 'p' + i, name: n.trim() || 'Spieler ' + (i + 1) }));
     const acc = window.Account && window.Account.user;
     const me = settings.mePlayer ?? 0;
     if (acc && players[me] && /^Spieler \d+$/.test(players[me].name)) players[me].name = acc.name.slice(0, 16);
     game = Game.create(players, { startScore: settings.startScore, doubleOut: settings.doubleOut });
+    if (tour) game.tour = true;
     startGameView('local');
+  };
+  window.DS.dropTourGame = () => {
+    if (game && game.tour) { game = null; if (mode === 'local') mode = null; detector.phase = 'idle'; if (screen === 'game') { renderHome(); show('home'); } }
   };
 
   function startGameView(m) {
@@ -328,9 +339,68 @@
   setInterval(checkUpdate, 5 * 60 * 1000);
   document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible') checkUpdate(); });
   // Befehle vom gekoppelten Bildschirm (Laptop): Wurf korrigieren/eintragen, weiter, zurück
+  // Nach dem Spiel und überall sonst geht am Bildschirm alles: Revanche, neues Spiel mit Modus, Weiterspielen,
+  // Startseite, Statistik, Lektionen. Das Handy führt es aus, der Bildschirm zeigt dann den neuen Stand.
+  const closeDialogs = () => document.querySelectorAll('dialog[open]').forEach((x) => { if (x.id !== 'dlg-settings') x.close(); });
+  function displayMeta(c) {
+    switch (c.kind) {
+      case 'home': closeDialogs(); homeButton(); return true;
+      case 'stats': closeDialogs(); show('stats'); window.DS.renderStats && window.DS.renderStats(); return true;
+      case 'newgame': {
+        if (mode === 'online' && room && game && !game.finished) { toast('Erst das Online-Spiel beenden'); return true; }
+        if (room && room.tourn) { toast('Im Turnier geht das nicht'); return true; }
+        closeDialogs();
+        if (c.start) settings.startScore = c.start;
+        if (typeof c.doubleOut === 'boolean') settings.doubleOut = c.doubleOut;
+        saveSettings();
+        goHome(true);
+        $('#start-local').click();
+        toast(`Neues Spiel vom Bildschirm: ${settings.startScore}${settings.doubleOut === false ? ', Single-Out' : ''}`);
+        return true;
+      }
+      case 'resume': {
+        const saved = LS.get('ds.localGame', null);
+        if (!saved || saved.finished) return true;
+        if (mode === 'online' && room && game && !game.finished) return true;
+        closeDialogs(); goHome(true);
+        game = LS.get('ds.localGame', null); if (game) startGameView('local');
+        return true;
+      }
+      case 'learn': case 'learnresume': case 'learnagain': case 'learnnext': {
+        if (mode === 'online' && room && game && !game.finished) { toast('Erst das Online-Spiel beenden'); return true; }
+        if (!(window.Account && window.Account.user) && window.Account && window.Account.available) { toast('Für den Lernpfad bitte am Handy anmelden'); return true; }
+        closeDialogs();
+        if (c.kind === 'learnresume') { if (mode === 'local' && game) goHome(true); resumeLesson(); return true; }
+        let id = null;
+        if (c.kind === 'learnagain' && lsess) id = lsess.id;
+        else if (c.kind === 'learnnext' && lsess) { const i = Learn.LESSONS.findIndex((l) => l.id === lsess.id), n = Learn.LESSONS[i + 1]; if (n && Learn.unlocked(lprog, n.id)) id = n.id; }
+        if (!id) { const n = Learn.nextOpen(lprog); id = n ? n.id : (lsess ? lsess.id : Learn.LESSONS[0].id); }
+        if (mode === 'local' && game) goHome(true);
+        startLesson(id);
+        return true;
+      }
+      case 'rematch':
+        if (mode === 'learn' && lsess) { closeDialogs(); startLesson(lsess.id); return true; }
+        if (game && game.finished && !(room && room.tourn)) { closeDialogs(); act.rematch(); }
+        return true;
+    }
+    return false;
+  }
+  // Lektion am Bildschirm bedienen
+  function displayLearn(c, d) {
+    if (!lsess || lsess.st.finished) return;
+    if (c.kind === 'add' || c.kind === 'miss') { if (lsess.st.curDone) return; learnDart(c.kind === 'miss' ? { seg: 0, mult: 0 } : d); detector.rebaseline(); }
+    else if (c.kind === 'undo') $('#lp-undo').click();
+    else if (c.kind === 'next') learnNext();
+    else if (c.kind === 'correct' && c.which === 'cur' && lsess.cur[c.index]) { Learn.setDart(lsess, c.index, d); renderLearnPlay(); toast('Am Bildschirm korrigiert: ' + B.label(d)); }
+    else if (c.kind === 'remove' && c.index === lsess.cur.length - 1) $('#lp-undo').click();
+  }
   window.DS.displayCmd = (c) => {
-    if (!game || screen !== 'game') return;
+    if (displayMeta(c)) return;
     const d = c.dart ? { seg: c.dart.seg, mult: c.dart.mult, value: c.dart.seg * c.dart.mult } : null;
+    if (screen === 'learnplay' && mode === 'learn') return displayLearn(c, d);
+    if (!game || screen !== 'game') return;
+    if (c.kind === 'miss') { if (myTurn() && !game.finished && !Game.turnComplete(game)) { act.dart({ seg: 0, mult: 0 }); detector.rebaseline(); } return; }
     const lbl = d ? B.label(d) : '';
     if (c.kind === 'correct') {
       if (c.which === 'cur') {
@@ -626,9 +696,24 @@
     if (!best.commands.length) { chime(); wakeUntil = Date.now() + 8000; caption('Ich höre … z. B. „weiter“ oder „korrigiere 4 auf 18“', 'live'); return; }
     wakeUntil = 0;
     if (best.commands.some((c) => c.type === 'unknown')) return fail(`„${best.rest}“ nicht verstanden – z. B. „korrigiere 4 auf 18“`);
+    const done = [];
+    // Befehle, die überall gehen
+    for (const c of best.commands) {
+      if (c.type === 'home') { homeButton(); done.push('Startseite'); }
+      else if (c.type === 'stats') { if ($('#dlg-win').open) $('#dlg-win').close(); show('stats'); window.DS.renderStats && window.DS.renderStats(); done.push('Statistik'); }
+      else if (c.type === 'mute') { if (window.Speech) window.Speech.disable(); renderVoiceBtns(); done.push('Ansage aus'); }
+      else if (c.type === 'unmute') { if (window.Speech) window.Speech.enable(); renderVoiceBtns(); done.push('Ansage an'); }
+      else if (c.type === 'help') { caption('Sag z. B.: „weiter“, „zurück“, „Triple 20 eintragen“, „korrigiere 4 auf 18“, „der zweite war Doppel 16“, „Revanche“, „Startseite“', 'live'); wakeUntil = Date.now() + 8000; return; }
+      else if (c.type === 'rematch') {
+        if (mode === 'learn' && lsess) { if ($('#dlg-learn').open) $('#dlg-learn').close(); startLesson(lsess.id); done.push('Nochmal'); }
+        else if (game && game.finished) { if ($('#dlg-win').open) $('#dlg-win').close(); act.rematch(); done.push('Revanche'); }
+        else fail('Revanche gibt es, wenn das Spiel vorbei ist');
+      }
+    }
+    if (done.length) { window.Sound && window.Sound.ok(); caption('✓ ' + done.join(', '), 'ok'); toast(done.join(', ')); return; }
+    if (mode === 'learn' && lsess && screen === 'learnplay') return learnSpeech(best);
     if (!game || screen !== 'game') return;
     if (!canEdit()) return fail('Du bist gerade nicht dran');
-    const done = [];
     for (const c of best.commands) {
       if (c.type === 'correct') {
         // Ziel: aktuelle Aufnahme, oder die vorherige, wenn schon weitergeschaltet wurde
@@ -653,6 +738,29 @@
     ignoreUntil = Date.now() + 2500;
     speak('Okay. ' + best.commands.filter((c) => c.dart).map((c) => VC.label(c.dart)).join(', '), { force: true, interrupt: true });
   }
+  // Sprachbefehle in der Lektion: korrigieren (nur laufende Aufnahme), eintragen, weiter, zurück
+  function learnSpeech(best) {
+    const done = [];
+    for (const c of best.commands) {
+      if (!lsess || lsess.st.finished) break;
+      if (c.type === 'correct') {
+        const darts = lsess.cur;
+        let idx = c.index == null ? darts.length - 1 : c.index;
+        if (c.from) idx = VC.matchDart(darts, c.from);
+        if (!(idx >= 0 && darts[idx])) { fail(c.from ? `Keine ${VC.label(c.from)} in der Aufnahme gefunden` : 'Kein Pfeil zum Korrigieren'); continue; }
+        const old = darts[idx];
+        if (old.auto && (old.seg !== c.dart.seg || old.mult !== c.dart.mult)) { detector.learnFromCorrection(old, c.dart); addReport(old, c.dart); }
+        Learn.setDart(lsess, idx, c.dart); renderLearnPlay();
+        done.push((c.from ? VC.label(c.from) + ' → ' : '') + VC.label(c.dart));
+      } else if (c.type === 'add') { if (lsess.st.curDone) { fail('Aufnahme ist voll – erst „weiter“'); continue; } learnDart(c.dart); detector.rebaseline(); done.push('+ ' + VC.label(c.dart)); }
+      else if (c.type === 'next') { learnNext(); done.push('Weiter'); }
+      else if (c.type === 'undo') { $('#lp-undo').click(); done.push('Zurück'); }
+    }
+    if (!done.length) return;
+    window.Sound && window.Sound.ok();
+    caption('✓ ' + done.join(', '), 'ok');
+    toast(done.join(', '));
+  }
   function fail(msg) {
     window.Sound && window.Sound.err();
     caption(msg, 'err');
@@ -663,7 +771,7 @@
     else { micStart(); settings.mic = true; if (SR) { window.Sound && window.Sound.wake(); toast('Sag z. B. „Hey DartScan, korrigiere 4 auf 18“ oder „Hey DartScan, weiter“', 5000); } }
     saveSettings();
   };
-  hooks.show.push((name) => { if (name === 'game') { if (settings.mic && !micOn) micStart(); } else if (micOn) micStop(); setMicUI(); });
+  hooks.show.push((name) => { if (name === 'game' || name === 'learnplay') { if (settings.mic && !micOn) micStart(); } else if (micOn) micStop(); setMicUI(); });
   $('#turn-darts').addEventListener('click', (e) => {
     const c = e.target.closest('.chip[data-i]');
     if (c && canEdit()) openInput(Number(c.dataset.i));
@@ -769,7 +877,7 @@
     onCleared() {
       if (mode === 'cam2') return;
       if (mode === 'test') { testHits = []; renderTestHits(); return; }
-      if (mode === 'learn') { if (lsess && lsess.cur.length && !lsess.st.finished) learnNext(); return; }
+      if (mode === 'learn') { learnCleared(); return; }
       if (!game || game.finished || !myTurn()) return;
       if (game.turn.darts.length === 0) return;
       if (settings.autoNext) act.next();
@@ -801,6 +909,51 @@
     window.DS.frameDart && window.DS.frameDart(B.label(d));
   }
   window.DS.acceptDart = acceptDart;
+  window.DS.dartCount = () => (mode === 'learn' ? (lsess ? lsess.cur.length : 0) : game ? game.turn.darts.length : 0);
+  // Prüf-Kamera hat genauer hingesehen und kommt auf ein anderes Feld: Pfeil still ersetzen (nur wenn er noch
+  // unverändert in der laufenden Aufnahme steckt – eine Korrektur von Hand hat immer Vorrang)
+  window.DS.fixDart = (ref, d) => {
+    if (String(lastTurnKey || '') !== String(ref.key)) return false;
+    const nd = { seg: d.seg, mult: d.mult, value: d.seg * d.mult, x: d.x, y: d.y, auto: true, fused: true, bdir: d.bdir };
+    let cur = null;
+    if (mode === 'learn') cur = lsess && lsess.cur[ref.i];
+    else if (game && !game.finished) cur = game.turn.darts[ref.i];
+    if (!cur || !cur.auto || cur.seg !== ref.seg || cur.mult !== ref.mult) return false;
+    if (mode === 'learn') { Learn.setDart(lsess, ref.i, nd); renderLearnPlay(); }
+    else if (mode === 'online') send({ t: 'set', index: ref.i, dart: nd });
+    else { Game.setDart(game, ref.i, nd); localChanged(); }
+    toast('2. Kamera hat genauer hingesehen: ' + B.label(nd), 2500);
+    speak(['Korrektur', say(nd)], { interrupt: true });
+    return true;
+  };
+  // Für den gekoppelten Bildschirm: was auf der Startseite möglich ist / Stand der Lektion
+  window.DS.homeInfo = () => {
+    const saved = LS.get('ds.localGame', null), lr = LS.get('ds.learnRun', null);
+    const acc = window.Account && window.Account.user, nx = Learn.nextOpen(lprog);
+    const me = settings.mePlayer ?? 0;
+    return {
+      startScore: settings.startScore, doubleOut: settings.doubleOut !== false,
+      players: localNames.map((n, i) => (acc && i === me && /^Spieler \d+$/.test(n) ? acc.name.split(' ')[0] : n)),
+      resume: saved && !saved.finished && saved.players ? saved.players.map((p) => ({ name: p.name, score: p.score })) : null,
+      learnResume: lr && Learn.byId[lr.id] ? Learn.byId[lr.id].title : null,
+      lesson: nx ? { title: nx.title, stage: Learn.STAGES[nx.stage - 1].name } : null,
+      learnOk: !!acc || !(window.Account && window.Account.available),
+      online: !!(mode === 'online' && room && game && !game.finished),
+    };
+  };
+  window.DS.learnInfo = () => {
+    if (!lsess) return null;
+    const st = lsess.st, i = Learn.LESSONS.findIndex((l) => l.id === lsess.id), n = Learn.LESSONS[i + 1];
+    return {
+      finished: !!st.finished, passed: !!st.passed, stars: st.stars || 0, result: st.finished ? Learn.resultText(lsess) : '',
+      curDone: !!st.curDone, cur: lsess.cur.length, canUndo: !!(lsess.cur.length || lsess.rounds.length),
+      nextTitle: st.finished && n && Learn.unlocked(lprog, n.id) ? n.title : null,
+    };
+  };
+  window.DS.canRematch = () => {
+    if (!game || !game.finished || (room && room.tourn)) return false;
+    return mode !== 'online' || (room && (room.kind === 'quick' || room.hostId === myId));
+  };
   window.DS.turnKey = () => lastTurnKey;
   detector.threshold = settings.threshold;
   detector.tipMode = settings.tipMode;
@@ -879,7 +1032,8 @@
     }
     try {
       stream = await navigator.mediaDevices.getUserMedia({
-        video: { facingMode: { ideal: 'environment' }, width: { ideal: 1920 }, height: { ideal: 1080 } },
+        // Prüf-Kamera (2. Handy): höhere Auflösung – sie schaut sich nur einzelne Stellen genau an
+        video: { facingMode: { ideal: 'environment' }, width: { ideal: mode === 'cam2' ? 2560 : 1920 }, height: { ideal: mode === 'cam2' ? 1440 : 1080 } },
         audio: false,
       });
     } catch (e) {
@@ -1588,9 +1742,10 @@
   }
   $('#learn-body').addEventListener('click', (e) => { const b = e.target.closest('.map-node[data-l]'); if (b) openLessonInfo(b.dataset.l); });
 
-  function startLesson(id) {
-    if (!payRound('training')) return;
+  function startLesson(id, resume) {
+    if (!resume && !payRound('training')) return;
     lsess = Learn.create(id);
+    if (resume) { lsess.rounds = resume.rounds || []; lsess.cur = resume.cur || []; Learn.replay(lsess); }
     lessonRun++;
     mode = 'learn'; game = null; lastTurnKey = null;
     const L = Learn.byId[id];
@@ -1599,7 +1754,7 @@
     $('#lp-coach-body').innerHTML = `<p class="lp-goal">${esc(L.goal)}</p><ul>${L.coach.map((c) => `<li>${esc(c)}</li>`).join('')}</ul>`;
     show('learnplay');
     renderLearnPlay();
-    speak(L.title, { force: false });
+    speak(resume ? ['Weiter geht\'s', L.title] : L.title, { force: false });
     if (!stream) toast('Tipp: Kamera starten – oder Würfe mit „Eingeben“ eintragen.');
   }
 
@@ -1629,6 +1784,7 @@
     $('#lp-miss').disabled = st.curDone || st.finished;
     $('#lp-manual').disabled = st.curDone || st.finished;
     syncDetector();
+    saveLearnRun();
     hooks.learn.forEach((fn) => { try { fn(lsess); } catch (e) { console.error(e); } });
     if (st.finished) setTimeout(learnFinished, 700);
   }
@@ -1640,10 +1796,11 @@
     if (!Learn.addDart(lsess, d)) return;
     const st = lsess.st, parts = [say(d)];
     if (L.type === 'atc' && st.info.pos > before.info.pos) {
+      // Treffer: erst ansagen, was getroffen wurde, dann das nächste Ziel
       const nx = L.seq[st.info.pos];
-      parts.length = 0;
-      parts.push(st.info.pos >= L.seq.length ? 'Geschafft!' : nx === 25 ? 'Bull' : (L.mult === 2 ? 'Doppel ' : L.mult === 3 ? 'Triple ' : '') + nx);
+      parts.push(st.info.pos >= L.seq.length ? 'Geschafft!' : 'Jetzt ' + (nx === 25 ? 'Bull' : (L.mult === 2 ? 'Doppel ' : L.mult === 3 ? 'Triple ' : '') + nx));
     }
+    if (L.type === 'hits' && !L.target.any && st.value > (before.value || 0)) parts.push('Treffer!');
     if (L.type === 'shanghai' && st.shanghai) parts.push('Shanghai!');
     if ((L.type === 'shanghai' || L.type === 'bobs27') && lsess.cur.length === 3 && !st.finished) parts.push(L.type === 'bobs27' ? 'Doppel ' + L.seq[lsess.rounds.length + 1] : String(L.seq[lsess.rounds.length + 1]));
     if (L.type === 'checkout' && st.curDone) { const r = st.results[lsess.rounds.length]; parts.push(r.out === 'ok' ? 'Checkout!' : r.out === 'bust' ? 'Überworfen' : ''); }
@@ -1659,6 +1816,28 @@
     const chip = $(`#lp-darts .chip[data-i="${lsess.cur.length - 1}"]`); if (chip) chip.classList.add('flash');
   }
   function learnNext() { if (lsess && Learn.next(lsess)) renderLearnPlay(); }
+  // Pfeile gezogen: Aufnahme abschließen. Nicht erkannte Pfeile (z. B. neben die Scheibe) zählen als Miss –
+  // sonst stimmt bei Übungen mit fester Pfeilzahl die Rechnung nicht mehr.
+  function learnCleared() {
+    if (!lsess || !lsess.cur.length || lsess.st.finished) return;
+    if (!settings.autoNext) { toast('Scheibe frei – „Weiter" drücken'); return; }
+    const n = lsess.cur.length;
+    while (lsess.cur.length < 3 && !lsess.st.curDone && !lsess.st.finished && Learn.addDart(lsess, { seg: 0, mult: 0 }));
+    if (lsess.cur.length > n) toast(n === 1 ? '1 Pfeil erkannt – die anderen zählen als Miss' : `${n} Pfeile erkannt – der 3. zählt als Miss`, 2500);
+    if (lsess.st.finished) { renderLearnPlay(); return; }
+    learnNext();
+  }
+  // Laufende Lektion merken (Home-Taste, Neuladen): auf der Startseite geht es dort weiter
+  function saveLearnRun() {
+    if (lsess && !lsess.st.finished && (lsess.rounds.length || lsess.cur.length)) LS.set('ds.learnRun', { id: lsess.id, rounds: lsess.rounds, cur: lsess.cur, t: Date.now() });
+    else LS.del('ds.learnRun');
+  }
+  function resumeLesson() {
+    const r = LS.get('ds.learnRun', null);
+    if (!r || !Learn.byId[r.id]) { LS.del('ds.learnRun'); return; }
+    startLesson(r.id, r);
+  }
+  window.DS.resumeLesson = resumeLesson;
 
   let learnShown = null;
   function learnFinished() {
@@ -1689,10 +1868,12 @@
 
   function openLearn() { mode = null; lsess = null; detector.phase = 'idle'; renderLearnList(); show('learn'); setTimeout(scrollToCurrent, 120); }
   $('#go-learn').onclick = () => { if (requireAccount('den Lernpfad', openLearn)) openLearn(); };
-  $('#lp-back').onclick = openLearn;
+  $('#lp-back').onclick = () => { LS.del('ds.learnRun'); openLearn(); };
   $('#lp-manual').onclick = () => openInput(null);
   $('#lp-miss').onclick = () => { learnDart({ seg: 0, mult: 0 }); detector.rebaseline(); };
-  $('#lp-undo').onclick = () => { if (lsess && Learn.undo(lsess)) { lastTurnKey = null; renderLearnPlay(); } };
+  // Zurück: Die Aufnahme läuft weiter (Pfeile stecken noch) – die Erkennung NICHT neu starten, sonst hält sie die
+  // steckenden Pfeile für alte und erkennt beim Ziehen „Geister-Pfeile“ bzw. schaltet nicht mehr automatisch weiter.
+  $('#lp-undo').onclick = () => { if (lsess && Learn.undo(lsess)) renderLearnPlay(); };
   $('#lp-next').onclick = learnNext;
   $('#lp-darts').addEventListener('click', (e) => { const c = e.target.closest('.chip[data-i]'); if (c && lsess && !lsess.st.finished) openInput(Number(c.dataset.i)); });
   function learnTile() {
@@ -2190,7 +2371,22 @@
     renderHome();
     show('home');
   }
-  $('#btn-home').onclick = () => goHome(false);
+  // Home-Taste (oben Mitte und Logo): Spielstand bzw. Lektion wird gespeichert, ohne Nachfrage zur Startseite.
+  // Nur ein laufendes Online-Spiel fragt nach (Verlassen zählt dort als Aufgabe).
+  function homeButton() {
+    if ($('#dlg-win').open) $('#dlg-win').close();
+    if ($('#dlg-learn').open) $('#dlg-learn').close();
+    if (mode === 'learn' && lsess && !lsess.st.finished) {
+      saveLearnRun();
+      if (lsess.rounds.length || lsess.cur.length) toast('Lektion gespeichert – auf der Startseite geht es weiter');
+    }
+    const savedLocal = mode === 'local' && game && !game.finished;
+    goHome(mode === 'local');
+    if (savedLocal) toast('Spiel gespeichert – „Weiterspielen“ setzt es fort');
+  }
+  window.DS.homeButton = homeButton;
+  $('#btn-home').onclick = homeButton;
+  $('#btn-homec').onclick = homeButton;
 
   function renderHome() {
     hooks.home.forEach((fn) => fn());
@@ -2206,6 +2402,14 @@
       }
       btn.innerHTML = `<span class="r-label">Weiterspielen</span><span class="r-scores">${saved.players.map((p) => `<span><small>${esc(p.name)}</small><b>${p.score}</b></span>`).join('')}</span>`;
     } else if (btn) btn.remove();
+    // Lektion unterbrochen? -> fortsetzen
+    const lr = LS.get('ds.learnRun', null), lrL = lr && Learn.byId[lr.id];
+    let lb = $('#go-lresume');
+    if (lrL) {
+      if (!lb) { lb = document.createElement('button'); lb.id = 'go-lresume'; lb.className = 'resume'; $('#screen-home').prepend(lb); lb.onclick = () => { if (requireAccount('den Lernpfad', resumeLesson)) resumeLesson(); }; }
+      const tmp = Learn.create(lr.id); tmp.rounds = lr.rounds || []; tmp.cur = lr.cur || []; Learn.replay(tmp);
+      lb.innerHTML = `<span class="r-label">Lektion fortsetzen</span><span class="r-scores"><span><small>${esc(lrL.title)}</small><b>${Math.round(tmp.st.progress * 100)} %</b></span></span>`;
+    } else if (lb) lb.remove();
     // Turnier läuft im Hintergrund? -> zurück zum Turnier
     let tb = $('#go-tback');
     if (tourn && tourn.status !== 'done') {
@@ -2252,6 +2456,7 @@
   renderHome();
   show('home');
   hooks.show.push(() => renderVoiceBtns());
+  window.addEventListener('speechchange', renderVoiceBtns);
   renderVoiceBtns();
   const params = new URLSearchParams(location.search);
   const inviteCode = params.get('raum');

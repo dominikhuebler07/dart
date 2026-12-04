@@ -51,6 +51,15 @@ h3 { font-size: 1.35rem; font-weight: 800; }
   background: rgba(19, 21, 24, 0.86); backdrop-filter: blur(10px); -webkit-backdrop-filter: blur(10px);
   border-bottom: 1px solid var(--line);
 }
+.topbar { position: sticky; }
+/* Home-Taste oben in der Mitte: überall erreichbar (auch im Spiel), speichert den Spielstand */
+.home-c { position: absolute; left: 50%; top: calc(50% + env(safe-area-inset-top) / 2); transform: translate(-50%, -50%); display: inline-flex; align-items: center; gap: 6px;
+  padding: 6px 14px 6px 11px; border-radius: 999px; border: 1px solid var(--line); background: var(--surface); color: var(--sisal); font: inherit; font-weight: 700; font-size: 0.9rem; cursor: pointer; z-index: 1; }
+.home-c svg { fill: none; stroke: currentColor; stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; }
+.home-c:hover { border-color: var(--sisal); }
+.home-c:active { transform: translate(-50%, -50%) scale(0.96); }
+@media (max-width: 560px) { body:has(.home-c:not(.hidden)) .brand span { display: none; } .home-c span { display: none; } .home-c { padding: 7px 10px; } }
+@media (max-width: 440px) { body:has(.home-c:not(.hidden)) #acct-name { display: none; } body:has(.home-c:not(.hidden)) .acct-chip { padding-right: 4px; } }
 .brand { display: flex; align-items: center; gap: 9px; background: none; border: 0; padding: 0; cursor: pointer; color: var(--sisal); }
 .brand-logo { width: 34px; height: 34px; border-radius: 50%; display: block; box-shadow: 0 0 0 1px rgba(236,224,191,.12); }
 .brand span { font-family: var(--display); font-weight: 900; font-size: 1.55rem; }
@@ -713,3 +722,70 @@ body.display-mode .topbar, body.display-mode .tabbar, body.display-mode main, bo
 .cam-tools .btn.wide { flex: 1 1 100%; }
 .update-bar { position: fixed; left: 12px; right: 12px; bottom: calc(12px + env(safe-area-inset-bottom)); z-index: 300; display: flex; gap: 12px; align-items: center; justify-content: space-between; padding: 10px 14px; border-radius: 14px; background: var(--surface); border: 1px solid var(--brass); font-weight: 700; }
 .dp-diag { position: fixed; left: 8px; bottom: 8px; z-index: 260; margin: 0; max-width: 46vw; max-height: 60vh; overflow: auto; padding: 10px 12px; border-radius: 10px; background: rgba(0, 0, 0, 0.82); color: #9fe8b9; font: 12px/1.35 ui-monospace, Menlo, Consolas, monospace; white-space: pre-wrap; }
+
+/* ---------- Spielerklärung ---------- */
+.help-btn { display: inline-flex; align-items: center; justify-content: center; gap: 8px; border-color: var(--brass); color: var(--sisal); }
+.help-btn svg { fill: none; stroke: currentColor; stroke-width: 2; stroke-linejoin: round; }
+dialog.help-dlg { width: min(620px, calc(100vw - 20px)); max-height: calc(100dvh - 30px); }
+.help-dlg .dlg { max-height: calc(100dvh - 32px); }
+.help-head { display: flex; align-items: center; justify-content: space-between; gap: 10px; }
+.help-list { display: flex; flex-direction: column; gap: 8px; overflow-y: auto; min-height: 0; flex: 1; padding-right: 2px; }
+.help-list details { background: var(--surface-2); border: 1px solid var(--line); border-radius: 10px; }
+.help-list summary { cursor: pointer; padding: 11px 14px; font-weight: 700; list-style: none; display: flex; justify-content: space-between; align-items: center; }
+.help-list summary::-webkit-details-marker { display: none; }
+.help-list summary::after { content: '+'; color: var(--brass); font-size: 1.2rem; font-weight: 800; }
+.help-list details[open] summary::after { content: '–'; }
+.help-body { padding: 0 14px 12px; font-size: 0.95rem; }
+.help-body ul, .help-body ol { margin: 0; padding-left: 20px; display: flex; flex-direction: column; gap: 6px; }
+.help-body p { margin: 6px 0; }
+.help-foot { justify-content: space-between; }
+
+/* ---------- Erklärmodus (Tour) ---------- */
+.tour-hl { position: fixed; z-index: 900; border-radius: 12px; pointer-events: none; box-shadow: 0 0 0 3px var(--brass), 0 0 0 200vmax rgba(8, 9, 11, 0.62); transition: left .25s, top .25s, width .25s, height .25s; }
+.tour-hl.hidden { display: none; }
+.tour-card { position: fixed; z-index: 901; left: 50%; transform: translateX(-50%); bottom: calc(16px + env(safe-area-inset-bottom)); width: min(440px, calc(100vw - 20px));
+  background: var(--surface); border: 1px solid var(--brass); border-radius: 14px; padding: 14px 16px; box-shadow: 0 18px 50px rgba(0, 0, 0, 0.55); display: flex; flex-direction: column; gap: 8px; }
+.tour-card.top { bottom: auto; top: calc(70px + env(safe-area-inset-top)); }
+.tour-card.center { bottom: auto; top: 50%; transform: translate(-50%, -50%); box-shadow: 0 0 0 200vmax rgba(8, 9, 11, 0.62), 0 18px 50px rgba(0, 0, 0, 0.55); }
+.tour-card.behind { opacity: 0; pointer-events: none; }
+.tour-card h3 { font-size: 1.5rem; margin: 0; }
+.tour-card p { margin: 0; font-size: 0.95rem; }
+.tour-top { display: flex; justify-content: space-between; align-items: center; color: var(--dim); font-size: 0.8rem; font-weight: 600; }
+.tour-x { background: none; border: 0; color: var(--dim); font-size: 1rem; cursor: pointer; padding: 2px 4px; }
+.tour-prog { height: 4px; background: var(--surface-2); border-radius: 4px; overflow: hidden; }
+.tour-prog i { display: block; height: 100%; background: var(--brass); transition: width .3s; }
+.tour-task { background: rgba(216, 176, 74, 0.12); border-left: 3px solid var(--brass); padding: 8px 10px; border-radius: 6px; }
+.tour-task.ok { background: rgba(23, 163, 95, 0.16); border-color: var(--green); font-weight: 700; }
+.tour-btns { display: flex; justify-content: flex-end; gap: 8px; }
+.tour-card.nudge { animation: tournudge .35s; }
+@keyframes tournudge { 0%, 100% { margin-left: 0; } 25% { margin-left: -8px; } 75% { margin-left: 8px; } }
+.tour-panel .row { flex-wrap: wrap; }
+
+/* Bildschirm: komplette Steuerung (Startseite, neues Spiel, nach Spielende, Statistik) */
+.dp-btn:hover { color: var(--sisal); border-color: var(--sisal); }
+.dp-btn.sent { background: var(--surface-2); transform: scale(0.97); }
+.dp-btn.big { font-size: clamp(1.1rem, 1.8vw, 1.7rem) !important; padding: 12px 28px !important; }
+.dp-btn.on.big { background: var(--red); border-color: var(--red); color: #fff; }
+.dp-nav { font-size: 0.95rem; }
+.dp-home { background: var(--surface); border-radius: 18px; padding: 2.5vh 2vw; display: flex; flex-direction: column; gap: 1.8vh; overflow-y: auto; min-height: 0; }
+.dp-home-t { display: flex; align-items: baseline; gap: 16px; flex-wrap: wrap; }
+.dp-home h1 { font-family: var(--display); font-size: clamp(2rem, 4.5vw, 4.5rem); margin: 0; }
+.dp-home .dp-btn.big { align-self: flex-start; }
+.dp-note { color: var(--brass); font-weight: 700; margin: 0; }
+.dp-seg { display: inline-flex; gap: 0; border: 1px solid var(--line); border-radius: 999px; overflow: hidden; align-self: flex-start; }
+.dp-seg button { background: transparent; border: 0; color: var(--dim); font-family: var(--display); font-weight: 800; font-size: clamp(1.3rem, 2.4vw, 2.4rem); padding: 6px 28px; cursor: pointer; }
+.dp-seg button.on { background: var(--sisal); color: var(--bg); }
+.dp-plist { display: flex; gap: 8px; flex-wrap: wrap; }
+.dp-plist span { background: var(--surface-2); border-radius: 999px; padding: 4px 14px; font-weight: 700; font-size: clamp(0.95rem, 1.3vw, 1.3rem); }
+.dp-more { display: grid; grid-template-columns: repeat(auto-fit, minmax(260px, 1fr)); gap: 10px; }
+.dp-btn.wide { border-radius: 14px; text-align: left; padding: 12px 16px; display: flex; flex-direction: column; gap: 2px; font-size: clamp(1rem, 1.3vw, 1.3rem); }
+.dp-btn.wide b { color: var(--sisal); }
+.dp-btn.wide span { font-weight: 500; font-size: 0.85em; }
+.dp-win { display: flex; flex-direction: column; gap: 0.6vh; }
+.dp-win-t { font-family: var(--display); font-weight: 900; font-size: clamp(1.8rem, 3.5vw, 3.5rem); color: var(--brass); }
+.dp-win-sub { color: var(--dim); font-size: clamp(1rem, 1.6vw, 1.6rem); font-weight: 700; }
+.dp-stats { flex: 1; min-height: 0; display: flex; flex-direction: column; gap: 1.5vh; }
+.dp-stats-head { display: flex; align-items: center; justify-content: space-between; }
+.dp-stats-head h1 { font-family: var(--display); font-size: clamp(2rem, 4vw, 4rem); margin: 0; }
+.dp-stats-body { flex: 1; min-height: 0; overflow-y: auto; display: grid; grid-template-columns: repeat(auto-fit, minmax(380px, 1fr)); gap: 14px; align-content: start; color: var(--text); }
+.dp-stats-body .kpis { grid-column: 1 / -1; }

@@ -20,6 +20,9 @@
       <img src="logo.svg" class="brand-logo" width="34" height="34" alt="" />
       <span>DartScan</span>
     </button>
+    <button class="home-c hidden" id="btn-homec" aria-label="Zur Startseite (Spielstand wird gespeichert)" title="Startseite – Spielstand wird gespeichert">
+      <svg viewBox="0 0 24 24" width="20" height="20" aria-hidden="true"><path d="M3.5 11.2L12 4l8.5 7.2"/><path d="M6 9.6V20h4.5v-5.5h3V20H18V9.6"/></svg><span>Home</span>
+    </button>
     <span id="room-badge" class="room-badge hidden"></span>
     <button class="coin-chip" id="coin-chip" aria-label="Dartcoins"><span id="coin-ic"></span><b id="coin-val">∞</b></button>
     <button class="acct-chip" id="acct-chip" aria-label="Profil"><span class="avatar" id="acct-avatar">?</span><span id="acct-name">Anmelden</span></button>
@@ -261,14 +264,14 @@
         </button>
         <button class="tile" id="dv-cam2">
           <svg viewBox="0 0 24 24" aria-hidden="true"><rect x="6" y="2" width="12" height="20" rx="2"/><circle cx="12" cy="8" r="2.5"/><path d="M10 18h4"/></svg>
-          <b>Dieses Handy ist die 2. Kamera</b><small>Zweites Handy auf der anderen Seite der Scheibe – für noch genauere Treffer</small>
+          <b>Dieses Handy ist eine Prüf-Kamera</b><small>Zweites Handy auf der anderen Seite der Scheibe – schaut sich jeden Pfeil genau an</small>
         </button>
       </div>
     </section>
 
     <!-- Zweite Kamera -->
     <section id="screen-cam2" class="screen hidden">
-      <h2>2. Kamera</h2>
+      <h2>Prüf-Kamera</h2>
       <div class="panel center" id="c2-codebox">
         <div class="field-label">Code am Haupt-Handy eingeben</div>
         <div id="c2-code" class="lobby-code">-----</div>
@@ -276,7 +279,7 @@
       </div>
       <div id="c2-state" class="tl-status"></div>
       <div id="cam-slot-cam2"></div>
-      <p class="muted small">Stell dieses Handy auf die <b>andere Seite</b> der Scheibe als das Haupt-Handy (z. B. eins links, eins rechts unten). Beide erkennen die Pfeile, das Haupt-Handy verrechnet beide Blickwinkel zu einem genaueren Treffer.</p>
+      <p class="muted small">Stell dieses Handy auf die <b>andere Seite</b> der Scheibe als das Haupt-Handy (z. B. eins links, eins rechts unten). <b>Gezählt wird nur am Haupt-Handy.</b> Dieses Handy ist die Prüf-Kamera: Es filmt in voller Auflösung, und bei jedem Pfeil schaut es sich gezielt die Stelle an, die das Haupt-Handy gemeldet hat. Passt sein Blick dazu, werden beide Messungen zu einem genaueren Treffer verrechnet – passt er nicht, wird er ignoriert. So wird nie doppelt gezählt.</p>
       <button class="btn ghost wide" id="c2-stop">Beenden</button>
     </section>
 
@@ -411,7 +414,7 @@
         <option value="highest">Immer oberes Ende des Pfeils</option>
       </select>
       <h3 class="dlg-sub">Ansage</h3>
-      <p class="muted small">Ein- und ausschalten mit dem Lautsprecher-Knopf oben im Spiel. Sie startet aus Sicherheitsgründen des Browsers immer ausgeschaltet.</p>
+      <p class="muted small">Ein- und ausschalten mit dem Lautsprecher-Knopf oben im Spiel oder in der Lektion. DartScan merkt sich deine Wahl: Ist die Ansage an, schaltet sie sich nach dem Öffnen der Seite beim ersten Tipp von selbst wieder ein (der Browser erlaubt Ton erst nach einem Tipp).</p>
       <label class="field-label" for="s-voicesel">Stimme</label>
       <div class="row"><select id="s-voicesel"></select><button type="button" class="btn" id="s-voicetest">Testen</button></div>
       <p class="muted small" id="s-voicehint"></p>
@@ -542,6 +545,7 @@
   <script src="app.js"></script>
   <script src="ui.js"></script>
   <script src="link.js"></script>
+  <script src="help.js"></script>
   <script src="scrollrail.js"></script>
 </body>
 </html>
