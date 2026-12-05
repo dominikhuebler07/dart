@@ -31,6 +31,7 @@
   <main>
     <!-- Start -->
     <section id="screen-home" class="screen">
+      <div id="home-banner" class="home-banner hidden"></div>
       <div class="quick">
         <svg class="quick-board" viewBox="-200 -200 400 400" aria-hidden="true" id="hero-board"></svg>
         <div class="quick-head">
@@ -49,6 +50,10 @@
           <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="M3 12h18M12 3c3 3 3 15 0 18M12 3c-3 3-3 15 0 18"/></svg>
           <b>Online</b><small>Zufallsgegner oder Freunde</small>
         </button>
+        <button class="tile" id="go-bot">
+          <svg viewBox="0 0 24 24" aria-hidden="true"><rect x="5" y="8" width="14" height="11" rx="3"/><path d="M12 4v4M9 13h.01M15 13h.01M9.5 16.5h5"/><circle cx="12" cy="3.5" r="1"/></svg>
+          <b>Gegen Bot</b><small>5 Stärken, sofort losspielen</small>
+        </button>
         <button class="tile" id="go-learn">
           <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 9l9-5 9 5-9 5-9-5z"/><path d="M7 11.2V16c0 1.5 2.2 3 5 3s5-1.5 5-3v-4.8M21 9v6"/></svg>
           <b>Lernpfad</b><small id="learn-tile-status">Vom Anfänger zum Profi</small>
@@ -61,9 +66,9 @@
           <svg viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="6" width="18" height="13" rx="3"/><circle cx="12" cy="12.5" r="3.5"/><path d="M8 6l1.5-2h5L16 6"/></svg>
           <b>Kamera</b><small id="cam-tile-status">Noch nicht eingerichtet</small>
         </button>
-        <button class="tile wide-tile" id="go-devices">
+        <button class="tile" id="go-devices">
           <svg viewBox="0 0 24 24" aria-hidden="true"><rect x="2" y="4" width="14" height="10" rx="1.5"/><path d="M6 18h6M9 14v4"/><rect x="17" y="8" width="5" height="10" rx="1.2"/></svg>
-          <b>Geräte koppeln</b><small id="devices-tile-status">Fernseher/Laptop als Bildschirm · 2. Handy als Kamera</small>
+          <b>Geräte koppeln</b><small id="devices-tile-status">Laptop als Bildschirm, Prüf-Kamera</small>
         </button>
       </div>
       <div id="home-stats" class="home-stats hidden"></div>
@@ -221,6 +226,7 @@
     <section id="screen-tourn" class="screen hidden">
       <h2>Turniere</h2>
       <p class="muted">Spiel gegen Leute aus aller Welt. Sobald genug Spieler da sind, startet das Turnier automatisch – K.-o.-System, jedes Match live mit Kamera.</p>
+      <div id="t-weekly"></div>
       <div id="t-list" class="t-list"></div>
       <details class="panel t-rules"><summary>So funktioniert’s</summary>
         <ul>
@@ -303,10 +309,17 @@
     </section>
 
     <!-- Rangliste -->
+    <!-- Dartclub -->
+    <section id="screen-club" class="screen hidden">
+      <div class="screen-head"><h2 id="club-title">Dartclub</h2></div>
+      <div id="club-body"></div>
+    </section>
+
     <section id="screen-rank" class="screen hidden">
       <div class="screen-head"><h2>Weltrangliste</h2></div>
       <div class="seg rank-tabs" id="rank-tabs">
-        <button data-f="rankAvg" class="on">Average</button>
+        <button data-f="trophies" class="on">🏆 Trophäen</button>
+        <button data-f="rankAvg">Average</button>
         <button data-f="t180">180er</button>
         <button data-f="bestCheckout">Höchstes Finish</button>
         <button data-f="wins">Siege</button>
@@ -329,6 +342,10 @@
     <button data-tab="stats">
       <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 20V11M10 20V5M16 20v-7M22 20H2"/></svg>
       <span>Statistik</span>
+    </button>
+    <button data-tab="club">
+      <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="9" cy="8" r="3.2"/><circle cx="17" cy="9" r="2.4"/><path d="M3 20a6 6 0 0 1 12 0M14.5 20a4.5 4.5 0 0 1 7-3.7"/></svg>
+      <span>Club</span>
     </button>
     <button data-tab="rank">
       <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M8 21h8M12 17v4M7 4h10v5a5 5 0 0 1-10 0V4zM7 6H4a3 3 0 0 0 3 4M17 6h3a3 3 0 0 1-3 4"/></svg>
@@ -483,11 +500,47 @@
   </dialog>
 
   <!-- Sieg -->
+  <dialog id="dlg-bot">
+    <form method="dialog" class="dlg">
+      <h3>Gegen den Bot</h3>
+      <p class="muted small">Der Bot wirft wie ein echter Spieler – je stärker, desto genauer. Deine Würfe zählen wie immer (Kamera oder Eingeben).</p>
+      <div class="bot-levels" id="bot-levels"></div>
+      <div class="field-label">Modus</div>
+      <div class="seg" id="bot-mode"><button type="button" data-v="301">301</button><button type="button" data-v="501">501</button><button type="button" data-v="701">701</button></div>
+      <div class="seg" id="bot-out"><button type="button" data-v="1">Double-Out</button><button type="button" data-v="0">Single-Out</button></div>
+      <div class="field-label">Wer fängt an?</div>
+      <div class="seg" id="bot-start"><button type="button" data-v="me">Ich</button><button type="button" data-v="bot">Bot</button><button type="button" data-v="random">Zufall</button></div>
+      <div class="row"><button value="cancel" class="btn ghost">Abbrechen</button><button type="button" class="btn cta" id="bot-go">Los geht’s</button></div>
+    </form>
+  </dialog>
+
+  <dialog id="dlg-bug">
+    <form method="dialog" class="dlg" id="bug-form">
+      <h3>Problem melden</h3>
+      <p class="muted small">Was ist passiert? Je genauer, desto schneller können wir es beheben. Technische Angaben (Gerät, Version, Fehlermeldungen) werden automatisch mitgeschickt.</p>
+      <textarea id="bug-text" rows="5" maxlength="2000" placeholder="z. B. „Im Lernmodus wurde ein Pfeil gezählt, obwohl keiner da war …“"></textarea>
+      <div class="bug-shot">
+        <button type="button" class="btn" id="bug-pick">Screenshot hinzufügen</button>
+        <label class="chk"><input type="checkbox" id="bug-cam" checked /> aktuelles Kamerabild mitschicken</label>
+        <input type="file" id="bug-file" accept="image/*" hidden />
+        <img id="bug-prev" alt="Vorschau" class="hidden" />
+        <p class="muted small">Tipp: Mach zuerst ein Bildschirmfoto (iPhone: Seitentaste + Lauter, Android: Ein/Aus + Leiser) und wähl es dann hier aus.</p>
+      </div>
+      <p class="err hidden" id="bug-err"></p>
+      <div class="row"><button value="cancel" class="btn ghost">Abbrechen</button><button type="button" class="btn cta" id="bug-send">Absenden</button></div>
+    </form>
+  </dialog>
+
+  <dialog id="dlg-player">
+    <form method="dialog" class="dlg"><div id="player-body"></div><div class="row"><button value="ok" class="btn cta">Schließen</button></div></form>
+  </dialog>
+
   <dialog id="dlg-win">
     <form method="dialog" class="dlg center">
       <svg class="win-mark" viewBox="-200 -200 400 400" aria-hidden="true"><circle r="190" fill="none" stroke="var(--brass)" stroke-width="10"/><circle r="120" fill="none" stroke="var(--red)" stroke-width="26"/><circle r="40" fill="var(--green)"/></svg>
       <h3 id="win-text"></h3>
       <p id="win-sub" class="muted"></p>
+      <p id="win-trophies" class="win-trophies hidden"></p>
       <button type="button" class="btn cta wide" id="w-rematch">Revanche</button>
       <button type="button" class="btn ghost wide" id="w-undo">Letzten Pfeil zurücknehmen</button>
       <button type="button" class="btn ghost wide" id="w-home">Zur Startseite</button>
@@ -535,6 +588,7 @@
   <script src="coins.js"></script>
   <script src="speech.js"></script>
   <script src="learn.js"></script>
+  <script src="bot.js"></script>
   <script src="fuse.js"></script>
   <script src="qr.js"></script>
   <script src="voicecmd.js"></script>
@@ -546,6 +600,7 @@
   <script src="ui.js"></script>
   <script src="link.js"></script>
   <script src="help.js"></script>
+  <script src="community.js"></script>
   <script src="scrollrail.js"></script>
 </body>
 </html>

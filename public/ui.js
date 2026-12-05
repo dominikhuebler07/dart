@@ -87,7 +87,17 @@
         if (S.recordTurn(stats, { darts: t.darts, bust: false, won: true, startScore: t.startScore }, { key: `${g.id}:${me}:F`, doubleOut: g.doubleOut, legTurn: p.history.length })) changed = true;
       }
       const st = Game.stats(g, me);
-      if (S.recordGame(stats, { key: `${g.id}:${me}`, avg: st.avg, darts: st.darts, won: g.winner === p.id, mode: DS.mode, start: g.startScore })) changed = true;
+      const turns = p.history.map((h) => (h.bust ? 0 : h.scored));
+      const won = g.winner === p.id;
+      if (won && g.current === me) turns.push(g.turn.startScore);
+      const mode = g.bots ? 'bot' : DS.mode === 'online' && DS.room ? DS.room.kind : DS.mode === 'tourn' ? 'tourn' : DS.mode;
+      const opp = g.players.filter((x, i) => i !== me).map((x) => x.name);
+      if (S.recordGame(stats, { key: `${g.id}:${me}`, avg: st.avg, darts: st.darts, won, mode, start: g.startScore,
+        opp, turns, co: won ? g.turn.startScore : 0, n180: turns.filter((x) => x === 180).length, f9: turns.length ? (turns.slice(0, 3).reduce((a, b) => a + b, 0) / Math.min(3, turns.length)) : 0,
+        solo: g.players.length === 1, legs: p.legs || 0 })) {
+        changed = true;
+        if (DS.onGameRecorded) DS.onGameRecorded(mode);
+      }
     }
     if (changed) save();
   }
@@ -115,6 +125,7 @@
     else if (current === 'rank') renderRank();
     else if (current === 'profile') renderProfile();
     else if (current === 'home') renderHomeStats();
+    else if (current === 'club' && DS.community) DS.community.renderClub();
   }
 
   function renderChip() {
@@ -329,6 +340,8 @@
         ${sparkline(sm.history)}
       </section>
 
+      ${forDisplay ? '' : gamesHtml(sm.history)}
+
       <section class="panel figures">
         <div><b>${sm.t140}</b><span>140+</span></div>
         <div><b>${sm.t100}</b><span>100+</span></div>
@@ -340,10 +353,40 @@
 
       ${forDisplay ? '' : '<button class="btn ghost wide" id="st-reset">Statistik zurücksetzen</button>'}`;
   }
+  // ---------- Letzte Spiele ----------
+  const MODE_NAME = { local: 'Lokal', bot: 'Gegen Bot', quick: 'Zufallsgegner', friends: 'Mit Freunden', tourn: 'Turnier', online: 'Online', learn: 'Lernpfad' };
+  let gamesShown = 10;
+  function gamesHtml(history) {
+    const list = (history || []).slice().reverse();
+    if (!list.length) return '';
+    const fmtDate = (t) => new Date(t).toLocaleString('de-AT', { day: '2-digit', month: '2-digit', hour: '2-digit', minute: '2-digit' });
+    return `<section class="panel games-panel">
+      <div class="panel-head"><h3>Letzte Spiele</h3><span class="muted small">${list.length} gespeichert</span></div>
+      <ul class="games">${list.slice(0, gamesShown).map((g, i) => {
+        const res = g.solo ? '<span class="res solo">Solo</span>' : g.won ? '<span class="res win">Sieg</span>' : '<span class="res loss">Niederlage</span>';
+        const opp = g.opp && g.opp.length ? (g.mode === 'bot' ? g.opp.map((x) => esc(x.replace(/^Bot · /, ''))).join(', ') : 'gegen ' + g.opp.map(esc).join(', ')) : '';
+        return `<li><button class="game-row" data-gi="${i}" aria-expanded="false">
+            <span class="g-main"><b>${g.start || 501}</b> · ${esc(MODE_NAME[g.mode] || 'Spiel')} ${opp ? `<span class="muted">${opp}</span>` : ''}</span>
+            <span class="g-side">${res}<span class="g-avg">Ø ${num(g.avg)}</span></span>
+            <span class="g-sub muted small">${fmtDate(g.t)} · ${g.darts} Pfeile${g.co ? ' · Finish ' + g.co : ''}${g.n180 ? ' · ' + g.n180 + '× 180' : ''}</span>
+          </button>
+          <div class="game-detail hidden">${g.turns && g.turns.length ? `<div class="g-turns">${g.turns.map((x, k) => `<span class="${x >= 100 ? 'hi' : x === 0 ? 'zero' : ''}" title="Aufnahme ${k + 1}">${x}</span>`).join('')}</div>
+            <p class="muted small">Punkte je Aufnahme${g.f9 ? ` · First 9: ${num(g.f9)}` : ''}${g.legs ? ` · ${g.legs} Legs` : ''}</p>` : '<p class="muted small">Für dieses Spiel sind keine Einzelheiten gespeichert.</p>'}</div></li>`;
+      }).join('')}</ul>
+      ${list.length > gamesShown ? '<button class="btn ghost wide" id="st-more">Ältere Spiele zeigen</button>' : ''}
+    </section>`;
+  }
   DS.statsHtml = () => (stats.darts ? statsHtml('fields', true) : '<div class="empty"><h3>Noch keine Würfe erfasst</h3><p>Spiel ein Leg – danach siehst du hier deine Statistik.</p></div>');
   DS.renderStats = () => { current = 'stats'; renderStats(); };
   DS.renderProfile = () => renderProfile();
+  DS.statsSummary = () => { const sm = S.summary(stats); return { avg: sm.avg, darts: sm.darts, games: sm.games, wins: sm.wins, t180: sm.t180, bestCheckout: sm.bestCheckout, dbl: sm.dblPct, f9: sm.f9 }; };
   function bindStats(body) {
+    body.querySelectorAll('.game-row').forEach((b) => b.addEventListener('click', () => {
+      const d = b.nextElementSibling; const open = d.classList.toggle('hidden') === false;
+      b.setAttribute('aria-expanded', String(open)); b.classList.toggle('open', open);
+    }));
+    const more = $('#st-more');
+    if (more) more.onclick = () => { gamesShown += 20; renderStats(); };
 
     $('#st-board-mode').onclick = (e) => {
       const b = e.target.closest('button[data-m]');
@@ -366,8 +409,11 @@
     };
   }
 
+  // Profilbilder nur von Google (sonst könnte ein fremdes Bild Besucher verfolgen)
+  const safePhoto = (u) => typeof u === 'string' && /^https:\/\/[a-z0-9.-]*googleusercontent\.com\//.test(u);
+
   // ================= Weltrangliste =================
-  let rankField = 'rankAvg';
+  let rankField = 'trophies';
   $('#rank-tabs').onclick = (e) => {
     const b = e.target.closest('button[data-f]');
     if (!b) return;
@@ -375,8 +421,8 @@
     $$('#rank-tabs button').forEach((x) => x.classList.toggle('on', x === b));
     renderRank();
   };
-  const fmtRank = (f, r) => (f === 'rankAvg' ? num(r.rankAvg, 2) : String(r[f] || 0));
-  const rankNote = { rankAvg: 'Average über alle Pfeile – gewertet ab 99 Pfeilen.', t180: 'Anzahl geworfener 180er.', bestCheckout: 'Höchstes gecheckte Finish.', wins: 'Gewonnene Spiele.' };
+  const fmtRank = (f, r) => (f === 'rankAvg' ? num(r.rankAvg, 2) : f === 'trophies' ? '🏆 ' + (r.trophies || 0) : String(r[f] || 0));
+  const rankNote = { trophies: 'Trophäen aus Online-Spielen gegen Zufallsgegner: Sieg +50, Niederlage −40.', rankAvg: 'Average über alle Pfeile – gewertet ab 99 Pfeilen.', t180: 'Anzahl geworfener 180er.', bestCheckout: 'Höchstes gecheckte Finish.', wins: 'Gewonnene Spiele.' };
 
   async function renderRank() {
     const body = $('#rank-body');
@@ -389,23 +435,27 @@
     }
     body.innerHTML = `<div class="loading">Lade Rangliste …</div>`;
     let rows;
-    try { rows = await acct().fetchLeaderboard(rankField, 50); }
+    try { rows = rankField === 'trophies' ? await DS.community.trophyTop() : await acct().fetchLeaderboard(rankField, 50); }
     catch (e) { body.innerHTML = `<div class="empty"><h3>Rangliste nicht erreichbar</h3><p>${esc(e.message)}</p><button class="btn" id="rk-retry">Erneut laden</button></div>`; $('#rk-retry').onclick = renderRank; return; }
     if (current !== 'rank') return;
     const mine = user && rows.findIndex((r) => r.uid === user.uid);
     const cta = !user ? `<div class="rank-cta"><span>Melde dich an, um in der Rangliste zu erscheinen.</span><button class="btn cta" id="rk-login">Anmelden</button></div>` :
+      rankField === 'trophies' && mine < 0 ? `<div class="rank-cta"><span>Trophäen gibt es online gegen Zufallsgegner: Sieg +50, Niederlage −40.</span><button class="btn cta" id="rk-quick">Gegner suchen</button></div>` :
       mine < 0 && rankField === 'rankAvg' && stats.darts < 99 ? `<div class="rank-cta"><span>Noch ${99 - stats.darts} Pfeile bis zu deiner Average-Wertung.</span></div>` : '';
     body.innerHTML = `${cta}
       ${rows.length ? `<ol class="ranklist">${rows.map((r, i) => `
-        <li class="${user && r.uid === user.uid ? 'me' : ''} ${i < 3 ? 'podium p' + (i + 1) : ''}">
+        <li data-uid="${esc(r.uid)}" class="${user && r.uid === user.uid ? 'me' : ''} ${i < 3 ? 'podium p' + (i + 1) : ''}">
           <span class="pos">${i + 1}</span>
-          <span class="avatar">${r.photo ? `<img src="${esc(r.photo)}" alt="" referrerpolicy="no-referrer">` : esc((r.name || '?').slice(0, 1).toUpperCase())}</span>
-          <span class="who"><b>${esc(r.name || 'Spieler')}</b><small>${r.darts || 0} Pfeile, ${r.games || 0} Spiele</small></span>
+          <span class="avatar">${safePhoto(r.photo) ? `<img src="${esc(r.photo)}" alt="" referrerpolicy="no-referrer">` : esc((r.name || '?').slice(0, 1).toUpperCase())}</span>
+          <span class="who"><b>${esc(r.name || 'Spieler')}</b><small>${rankField === 'trophies' ? esc(r.icon || '') + ' ' + esc(r.league || '') : `${r.darts || 0} Pfeile, ${r.games || 0} Spiele`}</small></span>
           <span class="val">${fmtRank(rankField, r)}</span>
         </li>`).join('')}</ol>` : '<div class="empty"><h3>Noch niemand in dieser Wertung</h3><p>Spiel ein paar Legs – der erste Platz ist frei.</p></div>'}
       <p class="muted small center">${rankNote[rankField]}</p>`;
     const l = $('#rk-login');
     if (l) l.onclick = () => { DS.show('profile'); renderProfile(); };
+    const qk = $('#rk-quick');
+    if (qk) qk.onclick = () => { DS.renderHome(); DS.show('home'); $('#go-online').click(); };
+    body.querySelectorAll('.ranklist li[data-uid]').forEach((li) => li.addEventListener('click', () => DS.community.showPlayer(li.dataset.uid)));
   }
 
   // ================= Profil & Anmeldung =================
@@ -494,7 +544,9 @@
         <div><b>${sm.darts}</b><span>Pfeile</span></div>
         <div><b>${sm.wins}/${sm.games}</b><span>Siege</span></div>
       </section>
+      <div id="pf-community"></div>
       ${settingsBtn}
+      <section class="panel"><h3>Problem melden</h3><p class="muted small">Etwas funktioniert nicht? Beschreib es kurz und häng einen Screenshot an – wir kümmern uns darum.</p><button class="btn" id="pf-bug">Problem melden</button></section>
       <button class="btn ghost wide" id="pf-logout">Abmelden</button>`;
     $('#pf-nameform').onsubmit = async (e) => {
       e.preventDefault();
@@ -504,6 +556,8 @@
     };
     $('#pf-logout').onclick = () => acct().signOut();
     $('#pf-settings').onclick = DS.openSettings;
+    $('#pf-bug').onclick = () => DS.community.reportBug();
+    if (DS.community) DS.community.renderProfile($('#pf-community'));
     bindGuide();
   }
 

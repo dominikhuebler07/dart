@@ -91,7 +91,18 @@
     s.games++;
     if (g.won) s.wins++;
     if (g.darts >= 9) s.bestAvg = Math.max(s.bestAvg, Math.round(g.avg * 100) / 100);
-    s.history.push({ t: g.t || Date.now(), avg: Math.round(g.avg * 100) / 100, darts: g.darts, won: !!g.won, mode: g.mode || 'local', start: g.start || 501 });
+    const h = { t: g.t || Date.now(), avg: Math.round(g.avg * 100) / 100, darts: g.darts, won: !!g.won, mode: g.mode || 'local', start: g.start || 501 };
+    // Details fürs Spielprotokoll („Letzte Spiele“)
+    if (Array.isArray(g.opp)) h.opp = g.opp.slice(0, 7).map((x) => String(x).slice(0, 24));
+    if (Array.isArray(g.turns)) h.turns = g.turns.slice(0, 60).map((x) => Math.max(0, Math.min(180, Math.round(Number(x) || 0))));
+    if (g.co) h.co = Math.max(0, Math.min(170, Math.round(g.co)));
+    if (g.n180) h.n180 = g.n180;
+    if (g.f9 != null) h.f9 = Math.round(g.f9 * 100) / 100;
+    if (g.solo) h.solo = true;
+    if (g.legs) h.legs = g.legs;
+    s.history.push(h);
+    // nur die neuesten 20 Spiele behalten alle Aufnahmen (spart Speicher)
+    if (s.history.length > 20) for (let i = 0; i < s.history.length - 20; i++) delete s.history[i].turns;
     if (s.history.length > MAX_HISTORY) s.history.splice(0, s.history.length - MAX_HISTORY);
     s.updated = Date.now();
     return true;

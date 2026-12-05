@@ -31,7 +31,7 @@ function createAuth(opts = {}) {
     if (dev && token.startsWith('dev:')) {
       const [, uid, name] = token.split(':');
       if (!uid) throw new Error('Test-Anmeldung ungültig');
-      return check({ uid, name: name || uid, email: '', dev: true });
+      return check({ uid, name: name || uid, email: (name || uid) + '@test', emailVerified: true, dev: true });
     }
     const parts = token.split('.');
     if (parts.length !== 3) throw new Error('Anmeldung ungültig');
@@ -50,7 +50,7 @@ function createAuth(opts = {}) {
     if (!(payload.exp > now - 30)) throw new Error('Anmeldung abgelaufen');
     if (!(payload.iat <= now + 300)) throw new Error('Anmeldung ungültig (Zeit)');
     if (!payload.sub) throw new Error('Anmeldung ungültig');
-    return check({ uid: payload.sub, name: payload.name || (payload.email ? String(payload.email).split('@')[0] : ''), email: payload.email || '' });
+    return check({ uid: payload.sub, name: payload.name || (payload.email ? String(payload.email).split('@')[0] : ''), email: payload.email || '', emailVerified: payload.email_verified === true });
   }
 
   function check(u) {

@@ -27,6 +27,11 @@ function createRooms(opts = {}) {
   const TURN_TIMEOUT = opts.turnTimeout != null ? opts.turnTimeout : 150e3;  // so lange am Zug ohne Wurf = Aufgabe
   const onReport = opts.onReport || (() => {});
   const relayToLinks = opts.relayToLinks || (() => {}); // gekoppelte Bildschirme des Absenders
+  const onQuickResult = opts.onQuickResult || (() => null); // Trophäen: (winnerUid, loserUid, tag) -> Ergebnis
+  const trophiesOf = opts.trophiesOf || (() => 0);
+  // Wochenturnier: { slot(): {id, startsAt, checkinAt}, allowed(uid), onChampion(slotId, player, n) }
+  const weekly = opts.weekly || null;
+  const WEEKLY = { id: 'weekly', title: 'Wochenturnier', size: 256, minPlayers: 2, startScore: 501, doubleOut: true, legs: 2 };
   const CODE_CHARS = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789';
 
   function newCode() {
@@ -53,7 +58,7 @@ function createRooms(opts = {}) {
       code: room.code,
       kind: room.kind,
       hostId: room.hostId,
-      players: room.players.map((p) => ({ id: p.id, name: p.name, online: room.sockets.has(p.id), cam: !!(room.lastFrame && now() - (room.lastFrame.get(p.id) || 0) < 8000) })),
+      players: room.players.map((p) => ({ id: p.id, name: p.name, uid: p.uid || null, online: room.sockets.has(p.id), cam: !!(room.lastFrame && now() - (room.lastFrame.get(p.id) || 0) < 8000) })),
       game: room.game,
       forfeit: room.forfeit || null,
     };
@@ -61,7 +66,17 @@ function createRooms(opts = {}) {
     return v;
   }
 
+  // Zufallsgegner: Ergebnis genau einmal pro Spiel werten (Trophäen)
+  function rateQuick(room) {
+    if (room.kind !== 'quick' || !room.game || !room.game.finished || !room.game.winner) return;
+    room.rated = room.rated || new Set();
+    if (room.rated.has(room.game.id)) return;
+    room.rated.add(room.game.id);
+    const w = room.players.find((p) => p.id === room.game.winner), l = room.players.find((p) => p.id !== room.game.winner);
+    if (w && l && w.uid && l.uid) onQuickResult(w.uid, l.uid, room.code);
+  }
   function broadcast(room) {
+    rateQuick(room);
     const msg = { t: 'room', room: view(room) };
     for (const ws of room.sockets.values()) send(ws, msg);
     if (room.tourn) { const T = tourns.get(room.tourn); if (T) { syncMatch(T, room); broadcastT(T); } }
@@ -146,8 +161,14 @@ function createRooms(opts = {}) {
     const startScore = QUICK.includes(Number(m.startScore)) ? Number(m.startScore) : 501;
     leaveQueue(ws);
     const q = queues.get(startScore);
-    // nicht gegen sich selbst (zweites Gerät mit demselben Konto)
-    const i = q.findIndex((e) => e.ws.readyState === 1 && e.uid !== ws.user.uid);
+    // nicht gegen sich selbst (zweites Gerät mit demselben Konto); bevorzugt ähnlich viele Trophäen
+    const mine = trophiesOf(ws.user.uid);
+    let i = -1, best = Infinity;
+    q.forEach((e, k) => {
+      if (e.ws.readyState !== 1 || e.uid === ws.user.uid) return;
+      const d = Math.abs(trophiesOf(e.uid) - mine) - Math.min(600, (now() - e.since) / 100); // wer lange wartet, bekommt jeden
+      if (d < best) { best = d; i = k; }
+    });
     if (i < 0) {
       q.push({ ws, uid: ws.user.uid, name: nameFor(ws, m), since: now() });
       return send(ws, { t: 'queued', startScore, waiting: q.length });
@@ -192,6 +213,12 @@ function createRooms(opts = {}) {
     const msg = { t: 'tourn', tourn: tview(T) };
     for (const ws of T.sockets.values()) send(ws, msg);
   }
+  function weeklyLive() {
+    if (!weekly) return null;
+    const s = weekly.slot();
+    const T = [...tourns.values()].find((X) => X.weeklyId === s.id);
+    return T ? { code: T.code, status: T.status, players: T.players.length, champion: T.champion ? pname(T, T.champion) : null, cancelled: !!T.cancelled } : null;
+  }
   function tlist() {
     return Object.values(FORMATS).map((F) => {
       const open = [...tourns.values()].find((T) => T.fmt === F.id && (T.status === 'lobby' || T.status === 'starting'));
@@ -225,6 +252,7 @@ function createRooms(opts = {}) {
 
   function lobbyChanged(T) {
     if (T.status !== 'lobby' && T.status !== 'starting') return;
+    if (T.fmt === 'weekly') return; // startet zur festen Uhrzeit, bleibt auch leer bestehen
     if (!T.players.length) { tourns.delete(T.code); return; }
     if (T.players.length >= T.size) {
       if (T.status !== 'starting') { T.status = 'starting'; T.startsAt = now() + START_DELAY; }
@@ -282,6 +310,7 @@ function createRooms(opts = {}) {
     if (fin && (fin.status === 'done' || fin.status === 'bye') && T.status !== 'done') {
       T.status = 'done'; T.champion = fin.winner; T.lastActive = now();
       opts.onChampion && opts.onChampion(T, T.players.find((p) => p.id === T.champion));
+      if (T.weeklyId && weekly) weekly.onChampion(T.weeklyId, T.players.find((p) => p.id === T.champion), T.players.length);
     }
   }
 
@@ -351,6 +380,37 @@ function createRooms(opts = {}) {
     broadcastT(T);
   }
 
+  // Wochenturnier: Check-in (15 Minuten vor Beginn) für angemeldete Spieler
+  function weeklyJoin(ws, m, cur, curId) {
+    const err = (msg) => send(ws, { t: 'error', msg });
+    if (!weekly) return err('Wochenturnier nicht verfügbar.');
+    const s = weekly.slot();
+    const T = [...tourns.values()].find((X) => X.weeklyId === s.id);
+    if (cur && cur !== T && cur.status !== 'done') return err('Du bist schon in einem anderen Turnier. Verlass es zuerst.');
+    if (!T || now() < s.checkinAt) return err('Der Check-in öffnet 15 Minuten vor Beginn.');
+    const known = T.players.find((p) => p.uid === ws.user.uid);
+    if (known) return attachT(ws, T, known.id);
+    if (T.status !== 'lobby') return err('Das Wochenturnier läuft schon – nächste Woche wieder!');
+    if (!weekly.allowed(ws.user.uid)) return err('Du bist für dieses Wochenturnier nicht angemeldet.');
+    const id = newId();
+    T.players.push({ id, name: nameFor(ws, m), uid: ws.user.uid });
+    return attachT(ws, T, id);
+  }
+  function weeklyTick(t) {
+    if (!weekly) return;
+    const s = weekly.slot();
+    let T = [...tourns.values()].find((X) => X.weeklyId === s.id);
+    if (!T && t >= s.checkinAt && t < s.startsAt) {
+      T = { code: newCode(), fmt: 'weekly', weeklyId: s.id, title: WEEKLY.title, size: WEEKLY.size, minPlayers: WEEKLY.minPlayers, players: [], sockets: new Map(), status: 'lobby',
+        rounds: [], champion: null, opts: { startScore: WEEKLY.startScore, doubleOut: WEEKLY.doubleOut, legs: WEEKLY.legs }, lastActive: t, created: t, startsAt: s.startsAt };
+      tourns.set(T.code, T);
+    }
+    if (T && T.status === 'lobby' && t >= T.startsAt) {
+      if (T.players.length >= WEEKLY.minPlayers) startTourn(T);
+      else { T.status = 'done'; T.cancelled = true; T.lastActive = t; broadcastT(T); weekly.onChampion(T.weeklyId, null, T.players.length); }
+    }
+  }
+
   function handleT(ws, m) {
     const { tcode, tid } = ws.meta || {};
     const T = tcode ? tourns.get(tcode) : null;
@@ -360,6 +420,7 @@ function createRooms(opts = {}) {
         return send(ws, { t: 'tlist', list: tlist() });
       case 'tjoin': {
         if (!ws.user) return send(ws, { t: 'needauth' });
+        if (m.fmt === 'weekly') return weeklyJoin(ws, m, T, tid);
         const F = FORMATS[m.fmt];
         if (!F) return err('Turnier nicht gefunden.');
         if (T && T.status !== 'done') {
@@ -539,6 +600,8 @@ function createRooms(opts = {}) {
     }
 
     if (!room) return err('Nicht verbunden.');
+    // gegen Fremde ist ein entschiedenes Spiel endgültig (Trophäen sind vergeben)
+    if (room.kind === 'quick' && g && g.finished && ['dart', 'set', 'remove', 'next', 'undo', 'correct'].includes(m.t)) return err('Das Spiel ist entschieden.');
 
     switch (m.t) {
       case 'report':
@@ -564,6 +627,7 @@ function createRooms(opts = {}) {
         return;
       case 'correct': {
         if (!g || room.forfeit) return;
+        if (room.kind === 'quick' && g.finished) return err('Das Spiel ist entschieden.');
         const prevIdx = (g.current - 1 + g.players.length) % g.players.length;
         // Fremde: nur eigene Pfeile. Freunde: zusätzlich der Host.
         const host = room.kind === 'friends' && id === room.hostId;
@@ -578,6 +642,7 @@ function createRooms(opts = {}) {
         return;
       case 'undo':
         if (!g || room.forfeit) return;
+        if (room.kind === 'quick' && g.finished) return err('Das Spiel ist entschieden.'); // Trophäen sind vergeben
         if (!isCurrent && !(room.kind === 'friends' && id === room.hostId)) return err('Nur der aktuelle Spieler' + (room.kind === 'friends' ? ' oder der Host.' : '.'));
         if (Game.undo(g)) changed();
         return;
@@ -607,6 +672,7 @@ function createRooms(opts = {}) {
   // Regelmäßig aufrufen (alle paar Sekunden): Turniere starten, Aufgaben bei Abwesenheit
   function tick() {
     const t = now();
+    weeklyTick(t);
     for (const T of [...tourns.values()]) {
       if (T.status === 'lobby' && T.waitUntil && t >= T.waitUntil && T.players.length >= T.minPlayers) { T.status = 'starting'; T.startsAt = t + START_DELAY; broadcastT(T); }
       if (T.status === 'starting' && T.startsAt && t >= T.startsAt) startTourn(T);
@@ -629,7 +695,7 @@ function createRooms(opts = {}) {
     const t = now();
     for (const [c, r] of rooms) if (r.sockets.size === 0 && t - r.lastActive > maxIdleMs && !(r.tourn && tourns.has(r.tourn))) rooms.delete(c);
     for (const [c, T] of tourns) {
-      const idle = T.sockets.size === 0 && t - T.lastActive > maxIdleMs * 4;
+      const idle = T.sockets.size === 0 && t - T.lastActive > maxIdleMs * 4 && !(T.fmt === 'weekly' && T.status === 'lobby');
       const oldDone = T.status === 'done' && t - T.lastActive > maxIdleMs;
       if (idle || oldDone) {
         for (const r of T.rounds) for (const mt of r) if (mt.room) rooms.delete(mt.room);
@@ -638,7 +704,7 @@ function createRooms(opts = {}) {
     }
   }
 
-  return { rooms, tourns, queues, handle, detach, sweep, tick, tlist, FORMATS };
+  return { rooms, tourns, queues, handle, detach, sweep, tick, tlist, weeklyLive, FORMATS };
 }
 
 module.exports = { createRooms, FORMATS };

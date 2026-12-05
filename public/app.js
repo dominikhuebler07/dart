@@ -93,9 +93,11 @@
   window.DS = {
     hooks, settings, saveSettings, toast, esc, LS, show: (n) => show(n),
     get game() { return game; }, get mode() { return mode; }, get myId() { return myId; }, get room() { return room; },
+    get screen() { return screen; }, get tourn() { return tourn; },
     meIndex() {
       if (!game) return -1;
       if (mode === 'online') return game.players.findIndex((p) => p.id === myId);
+      if (mode === 'local' && game.bots) return game.players.findIndex((p) => !game.bots[p.id]);
       if (mode === 'local') { const i = settings.mePlayer ?? 0; return i >= 0 && i < game.players.length ? i : -1; }
       return -1;
     },
@@ -191,6 +193,53 @@
     if (tour) game.tour = true;
     startGameView('local');
   };
+  // ---------- Gegen den Bot ----------
+  let botLevel = LS.get('ds.botLevel', 3), botStart = LS.get('ds.botStart', 'me');
+  function renderBotDialog() {
+    $('#bot-levels').innerHTML = Bot.LEVELS.map((l) => `<button type="button" data-l="${l.id}" class="${l.id === botLevel ? 'on' : ''}"><b>${esc(l.name)}</b><small>Ø ca. ${l.avg}</small></button>`).join('');
+    $$('#bot-mode button').forEach((b) => b.classList.toggle('on', Number(b.dataset.v) === settings.startScore));
+    $$('#bot-out button').forEach((b) => b.classList.toggle('on', (b.dataset.v === '1') === (settings.doubleOut !== false)));
+    $$('#bot-start button').forEach((b) => b.classList.toggle('on', b.dataset.v === botStart));
+  }
+  $('#go-bot').onclick = () => { renderBotDialog(); $('#dlg-bot').showModal(); };
+  $('#dlg-bot').addEventListener('click', (e) => {
+    const l = e.target.closest('#bot-levels button'); if (l) { botLevel = Number(l.dataset.l); LS.set('ds.botLevel', botLevel); }
+    const m = e.target.closest('#bot-mode button'); if (m) { settings.startScore = Number(m.dataset.v); saveSettings(); }
+    const o = e.target.closest('#bot-out button'); if (o) { settings.doubleOut = o.dataset.v === '1'; saveSettings(); }
+    const st = e.target.closest('#bot-start button'); if (st) { botStart = st.dataset.v; LS.set('ds.botStart', botStart); }
+    if (l || m || o || st) renderBotDialog();
+  });
+  $('#bot-go').onclick = () => {
+    if (!payRound('bot')) return;
+    $('#dlg-bot').close();
+    const L = Bot.level(botLevel);
+    const acc = window.Account && window.Account.user;
+    const me = { id: 'p0', name: (settings.name || (acc && acc.name.split(' ')[0]) || 'Du').slice(0, 16) };
+    const bot = { id: 'bot', name: `Bot · ${L.name}` };
+    const starter = botStart === 'bot' ? 1 : botStart === 'random' ? Math.floor(Math.random() * 2) : 0;
+    game = Game.create([me, bot], { startScore: settings.startScore, doubleOut: settings.doubleOut, starter });
+    game.bots = { bot: L.id };
+    startGameView('local');
+  };
+  // Der Bot wirft: Pfeil für Pfeil mit kurzer Pause, dann weiter
+  let botTimer = null, botFor = null;
+  function botDrive() {
+    if (!botTurn() || mode !== 'local') { clearTimeout(botTimer); botTimer = null; botFor = null; return; }
+    const key = game.id + ':' + game.turnId + ':' + game.turn.darts.length;
+    if (botFor === key) return;
+    botFor = key;
+    clearTimeout(botTimer);
+    const lvl = game.bots[game.players[game.current].id];
+    botTimer = setTimeout(() => {
+      if (!botTurn() || botFor !== key || screen !== 'game') { botFor = null; return; }
+      if (Game.turnComplete(game)) { act.next(); return; }
+      const rem = game.turn.darts.reduce((r, d) => r - d.value, game.turn.startScore);
+      act.dart(Bot.throwDart(rem, 3 - game.turn.darts.length, game.doubleOut, lvl));
+    }, game.turn.darts.length === 0 ? 1100 : Game.turnComplete(game) ? 1500 : 850);
+  }
+  hooks.update.push(() => botDrive());
+  hooks.show.push((n) => { if (n === 'game') { botFor = null; botDrive(); } });
+
   window.DS.dropTourGame = () => {
     if (game && game.tour) { game = null; if (mode === 'local') mode = null; detector.phase = 'idle'; if (screen === 'game') { renderHome(); show('home'); } }
   };
@@ -216,7 +265,9 @@
     rematch() {
       if (mode === 'online') return send({ t: 'rematch' });
       if (!payRound('lokal')) return;
+      const bots = game.bots;
       game = Game.rematch(game);
+      if (bots) game.bots = bots;
       winShownFor = null;
       localChanged();
     },
@@ -310,7 +361,8 @@
     document.body.appendChild(a); a.click(); a.remove();
   }
 
-  const myTurn = () => !!game && (mode === 'local' || game.players[game.current].id === myId);
+  const botTurn = () => !!(game && game.bots && !game.finished && game.bots[game.players[game.current].id]);
+  const myTurn = () => !!game && ((mode === 'local' && !botTurn()) || game.players[game.current].id === myId);
   const canEdit = () => myTurn() || (mode === 'online' && room && room.hostId === myId);
   window.DS.canEdit = () => canEdit();
 
@@ -443,7 +495,7 @@
         const active = i === game.current && !game.finished;
         const tag = i === meIdx ? '<span class="you">du</span>' : '';
         return `<div class="pcard ${active ? 'active' : ''}">
-          <div class="pname"><span class="nm">${esc(p.name)}</span>${tag}${p.legs ? `<span class="legs">${p.legs} ${p.legs > 1 ? 'Legs' : 'Leg'}</span>` : ''}${offline ? '<span class="off">offline</span>' : ''}</div>
+          <div class="pname"><span class="nm"${rp && rp.uid ? ` data-uid="${esc(rp.uid)}" role="button" tabindex="0" title="Profil ansehen"` : ''}>${esc(p.name)}</span>${tag}${p.legs ? `<span class="legs">${p.legs} ${p.legs > 1 ? 'Legs' : 'Leg'}</span>` : ''}${offline ? '<span class="off">offline</span>' : ''}</div>
           <div class="pscore">${p.score}</div>
           <div class="pmeta"><span>Ø ${st.avg.toFixed(1).replace('.', ',')}</span><span>${st.darts} Pfeile</span></div>
         </div>`;
@@ -560,7 +612,10 @@
       $('#w-rematch').classList.add('hidden');
       $('#w-home').textContent = 'Zum Turnierbaum';
     } else { $('#w-rematch').classList.remove('hidden'); $('#w-home').textContent = 'Zur Startseite'; }
-    $('#w-undo').classList.toggle('hidden', !canEdit() || !!ff);
+    $('#w-undo').classList.toggle('hidden', !canEdit() || !!ff || quick); // gegen Fremde ist das Ergebnis endgültig (Trophäen)
+    const tr = window.DS.lastTrophy, trEl = $('#win-trophies');
+    if (quick && tr && Date.now() - tr.at < 15000) { trEl.textContent = `${tr.delta > 0 ? '+' : '−'}${Math.abs(tr.delta)} 🏆 · jetzt ${tr.total} Trophäen`; trEl.className = 'win-trophies ' + (tr.delta > 0 ? 'up' : 'down'); }
+    else trEl.className = 'win-trophies hidden';
     if (!dlg.open) dlg.showModal();
   }
   $('#w-rematch').onclick = () => { $('#dlg-win').close(); act.rematch(); };
@@ -995,6 +1050,7 @@
     }
     if (!game || game.finished || !myTurn()) {
       detector.phase = 'idle';
+      if (botTurn()) setCamStatus('Der Bot wirft …');
       if (game && !game.finished && mode === 'online') setCamStatus(`Pausiert – ${game.players[game.current].name} ist dran`);
       return;
     }
@@ -1939,6 +1995,9 @@
     keep: new Set(), // weitere Gründe, die Verbindung zu halten (gekoppelte Geräte)
   };
   window.DS.net = net;
+  net.emit = (t, m) => emitNet(t, m);
+  net.goOnline = () => goOnline();
+  net.ensureAuth = () => ensureAuth();
   let queueing = null; // Zufallsgegner: { startScore }
 
   function send(m, quiet) {
@@ -1970,7 +2029,10 @@
         ws = null; net.authed = false; connecting = null;
         clearInterval(pingTimer);
         emitNet('close');
-        if (needsConnection()) { toast('Verbindung weg – verbinde neu …'); setTimeout(reconnect, 1500); }
+        if (needsConnection()) {
+          if ((mode === 'online' && room) || tourn || queueing) toast('Verbindung weg – verbinde neu …');
+          setTimeout(reconnect, (mode === 'online' && room) || tourn ? 1500 : 4000);
+        }
       };
     });
     return connecting;
@@ -2281,6 +2343,15 @@
     if (tourn && tourn.status === 'done') leaveTourn(false);
     send({ t: 'tjoin', fmt: b.dataset.fmt, name: settings.name || (window.Account.user && window.Account.user.name) });
   });
+  // Wochenturnier: Check-in (öffnet 15 Minuten vor Beginn)
+  window.DS.joinWeekly = async () => {
+    if (tourn && tourn.fmt === 'weekly' && tourn.status !== 'done') { renderTLobby(); show('tlobby'); return; }
+    if (tourn && tourn.status !== 'done') return toast('Du bist schon in einem anderen Turnier.');
+    if (!requireAccount('Turniere', () => $('#go-tourn').click())) return;
+    if (!(await goOnline())) return;
+    if (tourn && tourn.status === 'done') leaveTourn(false);
+    send({ t: 'tjoin', fmt: 'weekly', name: settings.name || (window.Account.user && window.Account.user.name) });
+  };
   $('#go-tourn').onclick = async () => {
     if (!requireAccount('Turniere', () => $('#go-tourn').click())) return;
     if (tourn && tourn.status !== 'done') { renderTLobby(); show('tlobby'); return; }
@@ -2291,6 +2362,7 @@
   setInterval(() => {
     if (screen === 'tourn' && ws && ws.readyState === 1) send({ t: 'tlist' }, true);
     if (screen === 'tlobby' && tourn && (tourn.status === 'starting' || tourn.status === 'lobby')) renderTLobby();
+    if (screen === 'tourn') emitNet('tourscreen');
   }, 3000);
   setInterval(() => { if (screen === 'tlobby' && tourn && tourn.status === 'starting') renderTLobby(); if (screen === 'tourn' && tlistCache && tlistCache.some((f) => f.startsAt)) renderTList(); }, 1000);
   function tournTile() {
@@ -2320,7 +2392,9 @@
     $('#tl-title').textContent = T.status === 'done' ? 'Turnier beendet' : T.title;
     $('#tl-mode').textContent = fmtText({ ...T.opts, legs: T.opts.legs });
     let st = '';
-    if (T.status === 'lobby') {
+    if (T.status === 'lobby' && T.fmt === 'weekly') {
+      st = `<div class="tl-info live">Check-in läuft: <b>${T.players.length}</b> Spieler da. Das Wochenturnier startet in <b>${mmss((T.startsAt || Date.now()) - Date.now())}</b> – Kamera bereit machen und hier bleiben!</div>`;
+    } else if (T.status === 'lobby') {
       const minP = { 4: 3, 8: 4, 16: 6 }[T.size] || 2;
       st = `<div class="tl-info"><b>${T.players.length}/${T.size}</b> Spieler da. Start, sobald das Feld voll ist${T.waitUntil ? ` – spätestens in ${mmss(T.waitUntil - Date.now())}, wenn mindestens ${minP} dabei sind` : ''}.</div>`;
     } else if (T.status === 'starting') {
@@ -2331,11 +2405,13 @@
       st = me && me.out ? `<div class="tl-info">Du bist ausgeschieden – schau zu, wie es weitergeht.</div>`
         : mine && mine.status === 'live' ? `<div class="tl-info live">Dein Match läuft: gegen ${esc(nm(mine.a === tId ? mine.b : mine.a))}</div>`
         : `<div class="tl-info">Warte auf deinen nächsten Gegner …</div>`;
+    } else if (T.status === 'done' && T.cancelled) {
+      st = `<div class="tl-info">Zu wenige Spieler beim Check-in – das Wochenturnier fällt diese Woche aus. Nächsten Samstag wieder!</div>`;
     } else if (T.status === 'done') {
       st = `<div class="tl-champ"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M8 21h8M12 17v4M7 4h10v5a5 5 0 0 1-10 0V4zM7 6H4a3 3 0 0 0 3 4M17 6h3a3 3 0 0 1-3 4"/></svg><small>Turniersieger</small><b>${esc(nm(T.champion))}</b>${T.champion === tId ? '<span>Glückwunsch! 🏆</span>' : ''}</div>`;
     }
     $('#tl-status').innerHTML = st;
-    $('#tl-count').textContent = `(${T.players.length}/${T.size})`;
+    $('#tl-count').textContent = T.fmt === 'weekly' ? `(${T.players.length})` : `(${T.players.length}/${T.size})`;
     $('#tl-players').innerHTML = T.players.map((p) => `<li><span>${esc(p.name)}${p.id === tId ? ' <span class="muted">(du)</span>' : ''}</span>${p.online ? '' : '<span class="off">offline</span>'}</li>`).join('');
     $('#tl-players-panel').classList.toggle('hidden', T.status === 'running' || T.status === 'done');
     const R = T.rounds.length;

@@ -154,6 +154,7 @@
       const info = infos.get(id); infos.delete(id);
       if (String(DS.turnKey() || '') !== String(r.key)) return; // Aufnahme ist schon vorbei
       refs.set(id, { key: r.key, i: DS.dartCount ? DS.dartCount() : 0, seg: d.seg, mult: d.mult });
+      if (refs.size > 60) refs.delete(refs.keys().next().value);
       if (r.used) fuseStats.used++;
       fuseStats.rejected += r.rejected;
       DS.acceptDart(d, info || null);
@@ -165,7 +166,7 @@
       if (r.used) fuseStats.used++;
     },
   });
-  setInterval(() => verifier.tick(), 50);
+  setInterval(() => verifier.tick(), 100);
   const readyCams = () => devices.filter((d) => d.role === 'cam2' && d.online && (cam2State.get(d.code) || {}).ready);
   DS.fuse = {
     active: () => role === 'main' && readyCams().length > 0,

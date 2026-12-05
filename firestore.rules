@@ -16,6 +16,10 @@ service cloud.firestore {
       allow read: if true;
       allow delete: if request.auth != null && request.auth.uid == uid;
       allow create, update: if request.auth != null && request.auth.uid == uid
+        && request.resource.data.keys().hasOnly(['name', 'photo', 'avg', 'darts', 'games', 'wins', 't180', 'bestCheckout', 'bestAvg', 'rankAvg', 'updatedAt'])
+        && (!('photo' in request.resource.data) || request.resource.data.photo == ''
+            || (request.resource.data.photo is string && request.resource.data.photo.size() <= 400
+                && request.resource.data.photo.matches('^https://[a-z0-9.-]*googleusercontent[.]com/.*$')))
         && request.resource.data.name is string && request.resource.data.name.size() <= 24
         && request.resource.data.avg is number && request.resource.data.avg >= 0 && request.resource.data.avg <= 180
         && request.resource.data.rankAvg is number && request.resource.data.rankAvg <= 180
@@ -23,6 +27,10 @@ service cloud.firestore {
         && request.resource.data.t180 is int && request.resource.data.t180 >= 0
         && request.resource.data.wins is int && request.resource.data.wins >= 0;
     }
+
+    // Trophäen, Clubs, Chat, Spielzeit, Wochenturnier, Bug-Meldungen (players, clubs, clubchat, weekly, metrics,
+    // bugs, bugimg, config) schreibt NUR der Server mit seinem Dienstkonto. Für Browser gibt es hier absichtlich
+    // keine Regel – damit ist jeder direkte Zugriff verboten.
 
     // ---------- Warteliste ----------
 

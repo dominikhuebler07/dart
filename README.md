@@ -12,6 +12,10 @@ Dazu Statistik (Heatmap, Felder, Average, Doppelquote …), Konten per Google od
 | `rooms.js` | Online: Räume mit Freunden, Zufallsgegner, öffentliche Turniere, Live-Kamerabild, Melden, Aufgabe bei Abwesenheit |
 | `links.js` | Geräte koppeln: Fernseher/Laptop als Bildschirm, zweites Handy als 2. Kamera |
 | `auth.js` | Prüft die Firebase-Anmeldung auf dem Server (ohne Zusatzpaket) |
+| `store.js` | Dauerhafter Speicher auf dem Server (Firestore mit Dienstkonto, sonst Datei `data/store.json`) |
+| `social.js` | Trophäen & Ligen, Dartclubs mit Chat, Spielzeit, Wochenturnier, Bug-Meldungen, Chef-Zahlen |
+| `guard.js` | Sicherheit: Sicherheits-Header (CSP), Begrenzung von Verbindungen und Nachrichten |
+| `admin.js` + `admin/` | Chef-Übersicht unter `/admin` (nur für dich) |
 | `reports.js` | Meldungen per Telegram (oder Discord/Brevo) + Übersicht `/admin/meldungen` |
 | `public/game.js` | Spiellogik X01 (Bust, Double-Out, Undo, Checkout-Vorschläge), läuft im Browser und auf dem Server |
 | `public/board.js` | Scheibengeometrie (mm), Punkteberechnung, SVG-Scheibe |
@@ -20,6 +24,8 @@ Dazu Statistik (Heatmap, Felder, Average, Doppelquote …), Konten per Google od
 | `public/fuse.js` | Verrechnet die Treffer von zwei Kameras zu einem genaueren Punkt |
 | `public/app.js` | Spiel-Oberfläche, Kamera, automatische Scheibensuche, Lernpfad, Online-Client |
 | `public/link.js` | Geräte koppeln (Handy-Seite), Bildschirm-Modus, 2.-Kamera-Modus |
+| `public/bot.js` | Bot-Gegner in 5 Stärken (wirft wie ein echter Spieler mit Streuung) |
+| `public/community.js` | Club, Trophäen, Spielerprofile, Wochenturnier-Karte, „Problem melden“, Startseiten-Hinweise |
 | `public/learn.js` | Lernpfad: 32 Übungen in 5 Stufen (Karte), Fortschritt im Konto |
 | `public/qr.js` | QR-Code für den Koppel-Code am Bildschirm |
 | `public/ui.js` | Navigation, Statistik-Seite, Weltrangliste, Profil/Anmeldung |
@@ -31,6 +37,33 @@ Dazu Statistik (Heatmap, Felder, Average, Doppelquote …), Konten per Google od
 | `public/firebase-config.js` | **Deine Firebase-Zugangsdaten** (nicht im ZIP, bleibt bei dir) |
 | `firestore.rules` | Sicherheitsregeln für die Datenbank (in Firebase einfügen) |
 | `test/` | `npm test`: Regeln, Erkennung, Pfeile ziehen, Online, Turniere, Kopplung, 2 Kameras, Anmeldung, Lernpfad, Sprachbefehle |
+
+## Neu in Version 2.6 – Launch-Version
+
+- **Wochenturnier**: jeden Samstag 17:00 (österreichische Zeit). Anmelden die ganze Woche unter *Turniere*, Check-in ab 16:45, dann 501 Double-Out, Best of 3, K.-o.-System. Wer gewinnt, steht als Wochensieger auf der Turnierseite.
+- **Gegen Bot**: 5 Stärken (Anfänger Ø ~30, Hobby ~45, Vereinsspieler ~60, Profi ~80, Weltklasse ~98). Der Bot zielt wie ein echter Spieler und streut.
+- **Letzte Spiele** in der Statistik: jedes Spiel mit Modus, Gegner, Ergebnis, Average, 180ern, Finish – antippen zeigt jede Aufnahme.
+- **Dartclub** (neuer Tab *Club*): gründen oder per Code/Link beitreten (bis 50), Chat, Mitglieder mit Trophäen/Average/Darts/Spielzeit, Vergleich.
+- **Trophäen** wie bei Clash Royale: online gegen *Zufallsgegner* Sieg +50, Niederlage −40 (nie unter 0), Ligen Holz bis Champion, Trophäen-Rangliste. Ein entschiedenes Zufallsspiel kann nicht mehr geändert werden; gegen denselben Gegner zählen höchstens 5 Spiele pro Tag.
+- **Meine Darts** im Profil – andere sehen sie im Spielerprofil.
+- **Problem melden** (Einstellungen und Profil): Beschreibung + Screenshot, kommt sofort per Telegram und steht in der Chef-Übersicht.
+- **Chef-Übersicht** `/admin`: wer gerade online ist und spielt, Konten, aktive Spieler, Neuanmeldungen, Spielminuten, Spiele je Modus, Diagramme der letzten 30 Tage, Clubs, Trophäen, Wochenturnier, Bug-Meldungen mit Screenshot, Einstellungen (Gratis-Woche bis, Hinweis an alle).
+- **Gratis-Woche**: Banner auf der Startseite, Datum in `/admin` oder per `FREE_UNTIL=2026-12-12` einstellbar (Dartcoins sind unbegrenzt).
+- **Sicherheit**: Content-Security-Policy und weitere Sicherheits-Header, Begrenzung pro Verbindung/IP (gegen Spam und Überlastung), Server prüft alle Eingaben, Trophäen/Clubs/Chat werden nur vom Server gespeichert (Browser kann sie nicht fälschen), strengere Firestore-Regeln.
+
+### Einrichtung für Version 2.6 (einmalig)
+
+Damit Trophäen, Clubs, Chat und Spielzeit **dauerhaft** gespeichert werden, braucht der Server einen Firebase-Dienstkonto-Schlüssel:
+
+1. Firebase-Konsole → Zahnrad ⚙ → **Projekteinstellungen** → **Dienstkonten** → **Neuen privaten Schlüssel generieren** → JSON-Datei wird heruntergeladen. (Diese Datei niemals hochladen oder weitergeben!)
+2. Render → dein Dienst → **Environment** → **Add Environment Variable**:
+   - `FIREBASE_SERVICE_ACCOUNT` = kompletter Inhalt der JSON-Datei (mit Editor öffnen, alles kopieren, einfügen)
+   - `ADMIN_EMAILS` = deine Google-E-Mail (mehrere mit Komma)
+   - optional `ADMIN_KEY` = ein langes eigenes Passwort (Anmeldung in `/admin` ohne Google)
+   - optional `FREE_UNTIL` = letzter Tag der Gratis-Woche, z. B. `2026-12-12`
+3. **Save Changes** → Render startet neu. In `/admin` darf oben **keine** gelbe Warnung „Daten werden noch nicht dauerhaft gespeichert“ mehr stehen.
+4. Firestore-Regeln: Inhalt von `firestore.rules` in Firebase → Firestore → **Regeln** einfügen → **Veröffentlichen**.
+5. In Firebase → Authentication → Einstellungen → **Autorisierte Domains** muss deine Render-Adresse (und dart-scan.com) stehen, damit die Google-Anmeldung in `/admin` klappt.
 
 ## Neu in Version 2.5.1 – Prüf-Kamera statt doppelt zählen
 

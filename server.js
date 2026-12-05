@@ -7,12 +7,20 @@ const { createRooms } = require('./rooms.js');
 const { createLinks } = require('./links.js');
 const { createAuth } = require('./auth.js');
 const { createReports } = require('./reports.js');
+const { createStore } = require('./store.js');
+const { createSocial } = require('./social.js');
+const { createGuard } = require('./guard.js');
+const { createAdmin } = require('./admin.js');
 
 const fs = require('fs');
 const crypto = require('crypto');
 
 const PORT = process.env.PORT || 3000;
 const app = express();
+app.disable('x-powered-by');
+app.set('trust proxy', 1); // Render steht vor dem Server (echte IP für die Bremse gegen Missbrauch)
+const guard = createGuard();
+app.use(guard.headers); // Sicherheits-Header (Content-Security-Policy usw.)
 
 // ---------- Immer die neueste Version ausliefern ----------
 // Jede Version bekommt eine Kennung (aus dem Inhalt der Dateien). Die Seite lädt ihre Dateien mit ?v=Kennung,
@@ -41,7 +49,7 @@ app.use(express.static(PUB, {
   extensions: ['html'],
   setHeaders(res, p) { if (/\.(js|css|html|json)$/.test(p)) res.set('Cache-Control', 'no-cache'); },
 }));
-app.get('/health', (_req, res) => res.json({ ok: true, rooms: rooms.size, tourns: tourns.size }));
+app.get('/health', (_req, res) => res.json({ ok: true }));
 
 // ---------- Natürliche Stimme (optional): Google Cloud Text-to-Speech ----------
 // Auf Render unter "Environment" GOOGLE_TTS_KEY setzen (API-Schlüssel mit freigeschalteter Text-to-Speech-API).
@@ -55,6 +63,7 @@ app.get('/tts', async (req, res) => {
   if (!TTS_KEY) return res.status(404).end();
   // nur kurze Ansagen (schützt den Schlüssel vor Missbrauch)
   if (!text || text.length > 60 || !/^[\p{L}\d !?,.:'’-]+$/u.test(text)) return res.status(400).end();
+  if (!ttsCache.has(text) && !guard.allow('tts:' + req.ip, 40, 60e3)) return res.status(429).end(); // schützt das Google-Kontingent
   try {
     let mp3 = ttsCache.get(text);
     if (!mp3) {
@@ -86,37 +95,81 @@ app.get('/admin/meldungen', (req, res) => reports.page(req, res));
 const server = http.createServer(app);
 const wss = new WebSocketServer({ server, path: '/ws', maxPayload: 256 * 1024 });
 
+// Daten (Trophäen, Clubs, Chat, Spielzeit …): Firestore über Dienstkonto, sonst Datei
+const store = createStore({ cols: ['players', 'clubs', 'clubchat', 'weekly', 'metrics', 'bugs', 'config'] });
+const social = createSocial({ store, notifyBug: (b, img) => reports.notifyBug(b, img) });
 const auth = createAuth();
 const links = createLinks();
-const { rooms, tourns, handle, detach, sweep, tick } = createRooms({
+const { rooms, tourns, handle, detach, sweep, tick, weeklyLive } = createRooms({
   onReport: (r) => reports.add(r),
   relayToLinks: (ws, msg) => links.relay(ws, msg),
+  onQuickResult: (w, l, tag) => social.rate(w, l, tag),
+  trophiesOf: (uid) => social.trophiesOf(uid),
+  weekly: { slot: () => social.weeklySlot(), allowed: (uid) => social.isRegistered(uid), onChampion: (id, p, n) => social.weeklyChampion(id, p, n) },
 });
 
-wss.on('connection', (ws) => {
+// ---------- HTTP-Schnittstelle: Einstellungen, Bug melden, Chef-Übersicht ----------
+const config = () => store.get('config', 'main') || {};
+app.get('/api/config', (_req, res) => {
+  const c = config();
+  res.set('Cache-Control', 'no-store').json({ freeUntil: c.freeUntil || process.env.FREE_UNTIL || null, announce: c.announce || '', version: VERSION });
+});
+app.post('/api/bug', express.json({ limit: '1.6mb' }), async (req, res) => {
+  if (!guard.allow('bug:' + req.ip, 6, 3600e3)) return res.status(429).json({ error: 'Zu viele Meldungen – bitte später noch einmal.' });
+  const b = req.body || {};
+  const text = String(b.text || '').trim();
+  if (text.length < 5) return res.status(400).json({ error: 'Bitte beschreib das Problem kurz.' });
+  let img = typeof b.img === 'string' ? b.img : '';
+  if (img && (!/^data:image\/jpeg;base64,[A-Za-z0-9+/=]+$/.test(img) || img.length > 900e3)) img = '';
+  let user = null;
+  try { if (b.token) user = await auth.verify(b.token); } catch (_) {}
+  const meta = {};
+  for (const k of ['screen', 'version', 'build', 'ua', 'size', 'mode', 'cam', 'errors', 'url']) if (b.meta && b.meta[k] != null) meta[k] = String(b.meta[k]).slice(0, k === 'errors' ? 3000 : 300);
+  const id = await social.bug({ uid: user ? user.uid : null, name: user ? user.name : String(b.name || 'Gast').slice(0, 30), text, meta }, img || null);
+  res.json({ ok: true, id });
+});
+const admin = createAdmin({ app, express, auth, store, social, reports, guard, extra: () => ({
+  weeklyLive: weeklyLive(),
+  live: { rooms: rooms.size, games: [...rooms.values()].filter((r) => r.game && !r.game.finished).length, tourns: [...tourns.values()].map((T) => ({ title: T.title, status: T.status, players: T.players.length })) },
+  server: { version: VERSION, build: BUILD, uptimeMin: Math.round(process.uptime() / 60), memMB: Math.round(process.memoryUsage().rss / 1048576), store: store.info, sockets: wss.clients.size },
+  reports: reports.list.length,
+}) });
+
+wss.on('connection', (ws, req) => {
+  const ip = (req.headers['x-forwarded-for'] || req.socket.remoteAddress || '').split(',')[0].trim();
+  if (!guard.connOpen(ip)) { ws.close(1008, 'Zu viele Verbindungen'); return; }
   ws.meta = {};
   ws.isAlive = true;
   ws.on('pong', () => (ws.isAlive = true));
   ws.on('message', async (raw) => {
+    // Bremse: wer den Server mit Nachrichten flutet, wird getrennt
+    if (!guard.msg(ws, raw.length)) { try { ws.close(1008, 'Zu viele Nachrichten'); } catch (_) {} return; }
     let m;
     try { m = JSON.parse(raw); } catch (_) { return; }
-    if (!m || typeof m.t !== 'string') return;
-    if (m.t === 'auth') {
-      // Anmeldung prüfen (Firebase-ID-Token). Danach weiß der Server sicher, welches Konto spielt.
-      try {
-        const u = await auth.verify(m.token);
-        ws.user = { uid: u.uid, name: String(m.name || u.name || '').slice(0, 24) };
-        ws.send(JSON.stringify({ t: 'authok', uid: u.uid }));
-      } catch (e) {
-        ws.user = null;
-        ws.send(JSON.stringify({ t: 'autherr', msg: e.message }));
+    if (!m || typeof m.t !== 'string' || m.t.length > 20) return;
+    try {
+      if (m.t === 'auth') {
+        // Anmeldung prüfen (Firebase-ID-Token). Danach weiß der Server sicher, welches Konto spielt.
+        try {
+          const u = await auth.verify(m.token);
+          ws.user = { uid: u.uid, name: String(m.name || u.name || '').replace(/[<>]/g, '').slice(0, 24) };
+          ws.send(JSON.stringify({ t: 'authok', uid: u.uid }));
+          if (ws.device) social.hello(ws, { device: ws.device, screen: ws.screen });
+        } catch (e) {
+          ws.user = null;
+          ws.send(JSON.stringify({ t: 'autherr', msg: e.message }));
+        }
+        return;
       }
-      return;
+      if (m.t === 'hello') { ws.device = String(m.device || '').slice(0, 24); ws.screen = String(m.screen || '').slice(0, 16); }
+      if (social.TYPES.has(m.t)) return social.handle(ws, m, { weeklyLive: weeklyLive() });
+      if (links.TYPES.has(m.t)) return links.handle(ws, m);
+      handle(ws, m);
+    } catch (e) {
+      console.error('Fehler bei Nachricht', m.t, e);
     }
-    if (links.TYPES.has(m.t)) return links.handle(ws, m);
-    handle(ws, m);
   });
-  ws.on('close', () => { detach(ws); links.detach(ws); });
+  ws.on('close', () => { detach(ws); links.detach(ws); social.detach(ws); guard.connClose(ip); });
 });
 
 // Verbindungen prüfen, Turniere starten, Abwesende werten, alte Räume aufräumen
@@ -131,4 +184,9 @@ setInterval(() => {
 }, 30000);
 setInterval(tick, 2000);
 
-server.listen(PORT, () => console.log(`DartScan läuft auf http://localhost:${PORT}`));
+store.load().then((b) => {
+  console.log('Datenspeicher:', b === 'firestore' ? 'Firebase (Dienstkonto)' : b === 'file' ? 'Datei data/store.json (nur zum Testen – auf Render FIREBASE_SERVICE_ACCOUNT setzen!)' : 'Arbeitsspeicher');
+  server.listen(PORT, () => console.log(`DartScan läuft auf http://localhost:${PORT}`));
+});
+// Vor dem Herunterfahren (Render: neue Version, Schlafmodus) alles speichern
+for (const sig of ['SIGTERM', 'SIGINT']) process.on(sig, async () => { try { await store.flush(); } catch (_) {} process.exit(0); });

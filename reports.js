@@ -173,7 +173,26 @@ ${list.map((r) => `<section style="border:1px solid #ccc;border-radius:8px;paddi
 </body>`);
   }
 
-  return { add, page, list, html, text, notify };
+  // Bug-Meldung (Problem mit der Website) aufs Handy schicken
+  async function notifyBug(b, img) {
+    const lines = [`🐞 DartScan – Problem gemeldet`, `${b.name || 'Gast'}${b.uid ? ' (' + b.uid + ')' : ''}`, '', String(b.text || '').slice(0, 1500), '',
+      `Seite: ${(b.meta && b.meta.screen) || '?'} · Version ${(b.meta && b.meta.version) || '?'} · ${(b.meta && b.meta.ua) || ''}`.slice(0, 500)];
+    const txt = lines.join('\n');
+    if (TG_TOKEN && tgChat) {
+      if (img) {
+        const fd = new FormData();
+        fd.append('chat_id', tgChat);
+        fd.append('caption', txt.slice(0, 1000));
+        fd.append('photo', new Blob([Buffer.from(String(img).split(',')[1] || '', 'base64')], { type: 'image/jpeg' }), 'screenshot.jpg');
+        await tgCall('sendPhoto', fd, true);
+      } else await tgCall('sendMessage', { chat_id: tgChat, text: txt.slice(0, 3900) });
+    } else if (DISCORD) {
+      const res = await fetchFn(DISCORD, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ content: txt.slice(0, 1900) }) });
+      if (!res.ok) throw new Error('Discord ' + res.status);
+    } else console.log('[Bug]', txt);
+  }
+
+  return { add, page, list, html, text, notify, notifyBug };
 }
 
 module.exports = { createReports };

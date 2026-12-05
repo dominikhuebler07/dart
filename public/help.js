@@ -21,6 +21,7 @@
         <li><b>Neues Spiel</b>: 301/501/701 wählen, darunter siehst du die Spieler. <b>Spieler &amp; Optionen</b> öffnet Namen, mehr Spieler (bis 8), wer „Ich“ ist (dessen Würfe landen in deiner Statistik) und <b>Double-Out</b> (zum Beenden muss ein Doppel oder Bull getroffen werden) bzw. <b>Single-Out</b> (jedes Feld darf beenden).</li>
         <li><b>Weiterspielen</b> / <b>Lektion fortsetzen</b>: erscheint, wenn ein Spiel oder eine Lektion gespeichert ist.</li>
         <li><b>Online</b>: gegen Zufallsgegner oder Freunde (Raumcode bzw. Einladungslink).</li>
+        <li><b>Gegen Bot</b>: sofort ein Spiel gegen den Computer – 5 Stärken von Anfänger (Ø ca. 30) bis Weltklasse (Ø ca. 98).</li>
         <li><b>Lernpfad</b>: Training vom Anfänger zum Profi.</li>
         <li><b>Turniere</b>: K.-o.-Turniere mit Spielern aus aller Welt.</li>
         <li><b>Kamera</b>: Kamera einrichten, kalibrieren und Treffer testen.</li>
@@ -73,6 +74,27 @@
         <li>Eingeben, Miss, Zurück, Weiter, Ansage und Sprachbefehle funktionieren genauso wie im Spiel.</li>
         <li>Die <b>Tipps vom Coach</b> unter dem Kamerabild erklären die Technik.</li>
       </ul>`],
+    ['Trophäen & Ligen', `
+      <ul>
+        <li>Online gegen <b>Zufallsgegner</b>: Sieg <b>+50 🏆</b>, Niederlage <b>−40 🏆</b> (nie unter 0). Gegen Freunde, Bots und im Turnier gibt es keine Trophäen.</li>
+        <li>Ligen: Holz, Bronze (300), Silber (800), Gold (1500), Platin (2500), Diamant (4000), Champion (6000).</li>
+        <li>Gegen denselben Gegner zählen höchstens 5 Spiele pro Tag. Ein entschiedenes Spiel kann nicht mehr geändert werden.</li>
+        <li>Die <b>Trophäen-Rangliste</b> findest du unter Rangliste.</li>
+      </ul>`],
+    ['Wochenturnier (Samstag 17:00)', `
+      <ul>
+        <li>Jeden <b>Samstag um 17:00</b> (österreichische Zeit) gibt es ein großes Turnier für alle. Anmelden kannst du dich die ganze Woche unter <b>Turniere</b>.</li>
+        <li>Ab <b>16:45</b> läuft der <b>Check-in</b>: online sein und „Jetzt einchecken“ tippen. Wer nicht eincheckt, ist nicht dabei.</li>
+        <li>501, Double-Out, Best of 3, K.-o.-System. Der Sieger steht danach bei allen auf der Turnier-Seite.</li>
+      </ul>`],
+    ['Dartclub', `
+      <ul>
+        <li>Unten auf <b>Club</b>: einen Club gründen oder mit einem Code beitreten (bis 50 Mitglieder). Mit „Einladen“ schickst du deinen Freunden den Link.</li>
+        <li><b>Chat</b> für alle Mitglieder, <b>Mitglieder</b> mit Trophäen, Average, Darts und Spielzeit dieser Woche, <b>Vergleich</b> als Club-Rangliste.</li>
+        <li>Der Club-Chef kann Mitglieder entfernen und einen neuen Einladungscode erzeugen.</li>
+      </ul>`],
+    ['Profil: meine Darts', `
+      <p>Im <b>Profil</b> trägst du ein, mit welchen Darts du spielst (Hersteller, Modell, Gewicht, Material, Schaft, Flight). Andere sehen das in deinem Spielerprofil – tippe online oder im Club auf einen Namen.</p>`],
     ['Online & Turniere', `
       <ul>
         <li><b>Zufallsgegner</b>: DartScan sucht einen Gegner auf deinem Niveau. Verlassen zählt als Aufgabe.</li>
@@ -92,8 +114,9 @@
     ['Statistik & Rangliste', `
       <ul>
         <li><b>Statistik</b>: 3-Dart-Average, First 9, Doppelquote, 180er, höchstes Finish, Siege, Heatmap (wohin du triffst), Ringe, Zahlen und Verlauf.</li>
+        <li><b>Letzte Spiele</b>: jedes Spiel mit Datum, Modus, Gegner, Ergebnis und Average. Antippen zeigt die Punkte jeder Aufnahme.</li>
         <li>Es zählen nur die Würfe des Spielers, der als „Ich“ markiert ist. Mit Konto wird alles gesichert und ist auf jedem Gerät da.</li>
-        <li><b>Rangliste</b>: weltweit nach Average, 180ern, Siegen usw.</li>
+        <li><b>Rangliste</b>: weltweit nach Trophäen, Average, 180ern, Siegen usw.</li>
       </ul>`],
     ['Profil & Dartcoins', `
       <ul>
@@ -113,6 +136,7 @@
         <li><b>Erkennungsprotokoll</b>: Jede Korrektur wird mit Bild gespeichert – damit lässt sich die Erkennung verbessern.</li>
       </ul>`],
     ['Wenn etwas nicht klappt', `
+      <p><b>Problem melden</b> (in den Einstellungen und im Profil): kurz beschreiben, Screenshot anhängen – wir bekommen die Meldung sofort.</p>
       <ul>
         <li><b>Pfeile werden erkannt, obwohl keine da sind</b>: Licht gleichmäßiger machen, Empfindlichkeit nach rechts, „Belichtung &amp; Fokus fixieren“ einschalten, nicht vor der Kamera stehen bleiben.</li>
         <li><b>Spitze knapp daneben</b>: einfach korrigieren – DartScan lernt aus deinen Korrekturen.</li>
@@ -180,13 +204,15 @@
     { el: '#b-link', t: 'Geräte koppeln', x: 'Hier koppelst du einen Laptop oder Fernseher als großen Bildschirm – dort kannst du dann alles steuern – oder ein zweites Handy als zusätzliche Kamera.' },
     { el: '#btn-homec', t: 'Die Home-Taste', x: 'Oben in der Mitte: Von überall zurück zur Startseite. Das Spiel wird dabei gespeichert.', task: 'Tipp auf <b>Home</b>.', done: () => onScreen('home') },
     { el: '#go-resume', t: 'Weiterspielen', x: 'Hier geht es mit dem gespeicherten Spiel genau dort weiter, wo du aufgehört hast.' },
+    { el: '#go-bot', t: 'Gegen den Bot', x: 'Kein Gegner da? Spiel gegen den Bot – von Anfänger bis Weltklasse. Er wirft wie ein echter Spieler.' },
     { el: '#go-learn', t: 'Lernpfad', x: 'Training vom Anfänger zum Profi: Übungen mit Ziel, Sternen und Prüfungen. Jede geschaffte Übung schaltet die nächste frei.' },
     { el: '#go-online', t: 'Online spielen', x: 'Gegen Zufallsgegner auf deinem Niveau oder gegen Freunde per Code. Während der Gegner wirft, siehst du sein Live-Bild.' },
     { el: '#go-tourn', t: 'Turniere', x: 'K.-o.-Turniere mit Spielern aus aller Welt – mit Turnierbaum.' },
     { el: '#go-cam', t: 'Kamera einrichten', x: 'Hier richtest du die Kamera ein, kalibrierst die Scheibe und testest die Erkennung, bevor du spielst.' },
     { el: '#tabbar [data-tab="stats"]', t: 'Statistik', x: 'Deine Zahlen: Average, Doppelquote, 180er und wohin du triffst.', task: 'Tipp auf <b>Statistik</b>.', done: () => onScreen('stats') },
     { el: '#stats-body', t: 'Deine Auswertung', x: 'Oben die wichtigsten Werte, darunter die Heatmap: je heller, desto öfter triffst du dort hin. Es zählen nur Würfe des Spielers, der als „Ich“ markiert ist.' },
-    { el: '#tabbar [data-tab="rank"]', t: 'Rangliste', x: 'Vergleich dich mit Spielern aus aller Welt.', task: 'Tipp auf <b>Rangliste</b>.', done: () => onScreen('rank') },
+    { el: '#tabbar [data-tab="club"]', t: 'Dartclub', x: 'Gründe mit deinen Freunden einen Club: Chat, eure Statistiken im Vergleich und wer wie viel spielt.', task: 'Tipp auf <b>Club</b>.', done: () => onScreen('club') },
+    { el: '#tabbar [data-tab="rank"]', t: 'Rangliste', x: 'Vergleich dich mit Spielern aus aller Welt – nach Trophäen, Average, 180ern und mehr.', task: 'Tipp auf <b>Rangliste</b>.', done: () => onScreen('rank') },
     { el: '#tabbar [data-tab="profile"]', t: 'Profil', x: 'Konto, Name in der Rangliste, Einstellungen – und dieser Erklärmodus.', task: 'Tipp auf <b>Profil</b>.', done: () => onScreen('profile') },
     { el: '#pf-settings', t: 'Einstellungen', x: 'Empfindlichkeit, Stimme, automatisches Weiter und mehr. Ganz oben findest du die <b>Spielerklärung</b> zum Nachlesen.', task: 'Öffne die <b>Einstellungen</b>, schau dich um und schließ sie mit <b>Fertig</b>.', start: (s) => { s.opened = false; }, done: (s) => { const d = $('#dlg-settings'); if (d.open) s.opened = true; return s.opened && !d.open; } },
     { t: 'Geschafft! 🎯', x: 'Du kennst jetzt alles Wichtige. Die <b>Spielerklärung</b> findest du jederzeit in den Einstellungen, den Erklärmodus im Profil. Viel Spaß beim Werfen!', next: 'Abschließen' },
