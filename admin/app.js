@@ -79,11 +79,35 @@ if (saved) { getAuth = async () => ({ 'x-admin-key': saved }); tryLogin().catch(
 
 function kpi(label, value, cls = '') { return `<div class="kpi ${cls}"><b>${esc(value)}</b><span>${esc(label)}</span></div>`; }
 
-function bars(days, key, label, color) {
-  const w = 900, h = 150, pad = 24, n = days.length || 1, bw = (w - pad) / n;
-  const max = Math.max(1, ...days.map((d) => d[key] || 0));
-  return `<svg viewBox="0 0 ${w} ${h + 20}" width="100%" role="img" aria-label="${esc(label)}">
-    ${days.map((d, i) => { const v = d[key] || 0, bh = (v / max) * (h - 20); return `<rect x="${pad + i * bw + 2}" y="${h - bh}" width="${Math.max(2, bw - 4)}" height="${bh}" rx="3" fill="${color}"><title>${esc(d.day)}: ${v}</title></rect>${v ? `<text x="${pad + i * bw + bw / 2}" y="${h - bh - 3}" text-anchor="middle">${v}</text>` : ''}<text x="${pad + i * bw + bw / 2}" y="${h + 14}" text-anchor="middle">${esc(d.day.slice(8))}.${esc(d.day.slice(5, 7))}</text>`; }).join('')}
+// immer die letzten 30 Tage zeigen (Tage ohne Daten = 0), damit die Balken gleich breit bleiben
+function fill30(days) {
+  const by = new Map(days.map((d) => [d.day, d]));
+  const end = days.length ? new Date(days[days.length - 1].day + 'T12:00:00Z') : new Date();
+  const out = [];
+  for (let k = 29; k >= 0; k--) {
+    const id = new Date(end.getTime() - k * 86400e3).toISOString().slice(0, 10);
+    out.push(by.get(id) || { day: id, active: 0, guests: 0, minutes: 0, newPlayers: 0, games: {} });
+  }
+  return out;
+}
+// Balkendiagramm; mit „stack“ wird ein zweiter Wert (z. B. Gäste) grau oben draufgesetzt
+function bars(days, key, label, stack) {
+  const w = 600, h = 240, top = 34, base = h - 34, n = days.length, bw = w / n;
+  const val = (d) => (d[key] || 0) + (stack ? d[stack] || 0 : 0);
+  const max = Math.max(1, ...days.map(val));
+  const y = (v) => base - (v / max) * (base - top);
+  const bar = Math.max(4, bw - 5);
+  return `<svg viewBox="0 0 ${w} ${h}" width="100%" role="img" aria-label="${esc(label)}">
+    <line x1="0" x2="${w}" y1="${base}" y2="${base}" stroke="#2c3038" />
+    ${days.map((d, i) => {
+      const a = d[key] || 0, g = stack ? d[stack] || 0 : 0, x = i * bw + (bw - bar) / 2, cx = i * bw + bw / 2;
+      const last = i === n - 1;
+      return `<g><title>${esc(d.day.slice(8))}.${esc(d.day.slice(5, 7))}.: ${a}${stack ? ` mit Konto, ${g} Gäste` : ''}</title>
+        ${a ? `<rect x="${x}" y="${y(a)}" width="${bar}" height="${base - y(a)}" rx="3" fill="${last ? '#17a35f' : '#1d7a4c'}" />` : ''}
+        ${g ? `<rect x="${x}" y="${y(a + g)}" width="${bar}" height="${y(a) - y(a + g)}" rx="3" fill="#5b6270" />` : ''}
+        ${a + g ? `<text x="${cx}" y="${y(a + g) - 6}" text-anchor="middle" class="v">${a + g}</text>` : ''}
+        ${(i % 7 === 3 && i < n - 3) || last ? `<text x="${last ? w : cx}" y="${h - 6}" text-anchor="${last ? 'end' : 'middle'}">${last ? 'heute' : esc(d.day.slice(8)) + '.' + esc(d.day.slice(5, 7)) + '.'}</text>` : ''}</g>`;
+    }).join('')}
   </svg>`;
 }
 
@@ -91,6 +115,7 @@ async function load() {
   let d;
   try { d = await api('/api/admin/overview'); } catch (e) { $('#main').innerHTML = `<div class="card">${esc(e.message)}</div>`; return; }
   $('#stamp').textContent = 'Stand ' + new Date(d.at).toLocaleTimeString('de-AT');
+  const days = fill30(d.days || []);
   const today = d.days[d.days.length - 1] || { active: 0, minutes: 0, newPlayers: 0, games: {} };
   const gamesToday = Object.values(today.games || {}).reduce((a, b) => a + b, 0);
   const st = d.server.store;
@@ -114,13 +139,13 @@ async function load() {
   <div class="card"><h2>Spieler</h2><div class="kpis">
     ${kpi('Konten insgesamt (Firebase)', d.accounts == null ? '–' : d.accounts)}${kpi('Spieler, die schon da waren', d.players.known)}${kpi('aktiv letzte 24 h', d.players.active24h)}${kpi('aktiv letzte 7 Tage', d.players.active7d)}
     ${kpi('neu letzte 7 Tage', d.players.new7d)}${kpi('Warteliste', d.waitlist == null ? '–' : d.waitlist)}${kpi('gespielte Zeit gesamt', fmtMin(d.players.totalMinutes))}${kpi('Ø Spielzeit pro Spieler', fmtMin(d.players.avgMinutes))}
-    ${kpi('heute aktiv', today.active)}${kpi('heute gespielt', fmtMin(today.minutes))}${kpi('heute neu', today.newPlayers)}${kpi('Spiele heute', gamesToday)}
+    ${kpi('heute aktiv (mit Konto)', today.active)}${kpi('Gäste heute', today.guests || 0)}${kpi('heute gespielt', fmtMin(today.minutes))}${kpi('heute neu', today.newPlayers)}${kpi('Spiele heute', gamesToday)}
   </div>${d.accountsErr ? `<p class="muted">Konten-Zahl: ${esc(d.accountsErr)}</p>` : ''}</div>
   <div class="grid2">
-    <div class="card"><h2>Aktive Spieler pro Tag</h2>${bars(d.days, 'active', 'Aktive Spieler', '#17a35f')}</div>
-    <div class="card"><h2>Gespielte Minuten pro Tag</h2>${bars(d.days, 'minutes', 'Minuten', '#d8b04a')}</div>
-    <div class="card"><h2>Neue Spieler pro Tag</h2>${bars(d.days, 'newPlayers', 'Neue Spieler', '#e5322b')}</div>
-    <div class="card"><h2>Spiele nach Modus (gesamt)</h2><table>${Object.entries(d.games).sort((a, b) => b[1] - a[1]).map(([k, v]) => `<tr><td>${esc(MODE[k] || k)}</td><td>${v}</td></tr>`).join('') || '<tr><td>–</td></tr>'}</table></div>
+    <div class="card"><h2>Besucher pro Tag</h2>${bars(days, 'active', 'Besucher pro Tag', 'guests')}<p class="muted"><span class="dot g"></span> mit Konto · <span class="dot grey"></span> Gäste (ohne Konto) · letzte 30 Tage</p></div>
+    <div class="card"><h2>Gespielte Minuten pro Tag</h2>${bars(days, 'minutes', 'Gespielte Minuten')}<p class="muted">Minuten, in denen wirklich gespielt wurde (alle Spieler, auch Gäste)</p></div>
+    <div class="card"><h2>Neue Spieler pro Tag</h2>${bars(days, 'newPlayers', 'Neue Spieler')}<p class="muted">Konten, die an diesem Tag zum ersten Mal gespielt haben</p></div>
+    <div class="card"><h2>Spiele nach Modus (gesamt)</h2><table>${Object.entries(d.games).sort((a, b) => b[1] - a[1]).map(([k, v]) => `<tr><td>${esc(MODE[k] || k)}</td><td>${v}</td></tr>`).join('') || '<tr><td class="muted">noch kein Spiel zu Ende gespielt</td></tr>'}</table><p class="muted">zählt fertig gespielte Spiele</p></div>
   </div>
   <div class="card"><h2>Spieler nach Spielzeit</h2><p><input id="pq" placeholder="Name oder Konto-ID suchen"> <button class="btn" id="pgo">Suchen</button></p>
     <div id="plist"><table><tr><th>Name</th><th>Spielzeit</th><th>Spiele</th><th>Ø</th><th>Trophäen</th><th>zuletzt</th><th>seit</th></tr>
