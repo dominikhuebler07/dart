@@ -11,6 +11,7 @@ const { createStore } = require('./store.js');
 const { createSocial } = require('./social.js');
 const { createGuard } = require('./guard.js');
 const { createAdmin } = require('./admin.js');
+const { createModeration } = require('./moderation.js');
 
 const fs = require('fs');
 const crypto = require('crypto');
@@ -96,12 +97,27 @@ const server = http.createServer(app);
 const wss = new WebSocketServer({ server, path: '/ws', maxPayload: 256 * 1024 });
 
 // Daten (Trophäen, Clubs, Chat, Spielzeit …): Firestore über Dienstkonto, sonst Datei
-const store = createStore({ cols: ['players', 'clubs', 'clubchat', 'weekly', 'metrics', 'bugs', 'config'] });
-const social = createSocial({ store, notifyBug: (b, img) => reports.notifyBug(b, img) });
+const store = createStore({ cols: ['players', 'clubs', 'clubchat', 'weekly', 'metrics', 'bugs', 'config', 'reports', 'bans'] });
 const auth = createAuth();
+// Fair Play: Meldungen speichern, Sperren. Bei einer Sperre fliegt das Konto sofort aus allen Verbindungen.
+const moderation = createModeration({
+  store,
+  notify: (r) => reports.add(r),
+  onBan: (uid, msg) => {
+    for (const ws of wss.clients) {
+      if (!ws.user || ws.user.uid !== uid) continue;
+      try { ws.send(JSON.stringify({ t: 'banned', msg })); } catch (_) {}
+      setTimeout(() => { try { ws.close(4003, 'gesperrt'); } catch (_) {} }, 300);
+    }
+    social.banned(uid);
+    store.delRemote('leaderboard', uid).catch(() => {}); // aus der Weltrangliste nehmen
+  },
+});
+auth.setBanCheck((uid) => moderation.banMessage(uid));
+const social = createSocial({ store, notifyBug: (b, img) => reports.notifyBug(b, img), isBanned: (uid) => moderation.isBanned(uid), onProfileReport: (u, m) => moderation.fromProfile(u, m) });
 const links = createLinks();
 const { rooms, tourns, handle, detach, sweep, tick, weeklyLive } = createRooms({
-  onReport: (r) => reports.add(r),
+  onReport: (r) => moderation.fromGame(r),
   relayToLinks: (ws, msg) => links.relay(ws, msg),
   onQuickResult: (w, l, tag) => social.rate(w, l, tag),
   trophiesOf: (uid) => social.trophiesOf(uid),
@@ -122,17 +138,16 @@ app.post('/api/bug', express.json({ limit: '1.6mb' }), async (req, res) => {
   let img = typeof b.img === 'string' ? b.img : '';
   if (img && (!/^data:image\/jpeg;base64,[A-Za-z0-9+/=]+$/.test(img) || img.length > 900e3)) img = '';
   let user = null;
-  try { if (b.token) user = await auth.verify(b.token); } catch (_) {}
+  try { if (b.token) user = await auth.verify(b.token, { ignoreBan: true }); } catch (_) {}
   const meta = {};
   for (const k of ['screen', 'version', 'build', 'ua', 'size', 'mode', 'cam', 'errors', 'url']) if (b.meta && b.meta[k] != null) meta[k] = String(b.meta[k]).slice(0, k === 'errors' ? 3000 : 300);
   const id = await social.bug({ uid: user ? user.uid : null, name: user ? user.name : String(b.name || 'Gast').slice(0, 30), text, meta }, img || null);
   res.json({ ok: true, id });
 });
-const admin = createAdmin({ app, express, auth, store, social, reports, guard, extra: () => ({
+const admin = createAdmin({ app, express, auth, store, social, reports, guard, moderation, extra: () => ({
   weeklyLive: weeklyLive(),
   live: { rooms: rooms.size, games: [...rooms.values()].filter((r) => r.game && !r.game.finished).length, tourns: [...tourns.values()].map((T) => ({ title: T.title, status: T.status, players: T.players.length })) },
   server: { version: VERSION, build: BUILD, uptimeMin: Math.round(process.uptime() / 60), memMB: Math.round(process.memoryUsage().rss / 1048576), store: store.info, sockets: wss.clients.size },
-  reports: reports.list.length,
 }) });
 
 wss.on('connection', (ws, req) => {
@@ -154,11 +169,13 @@ wss.on('connection', (ws, req) => {
           const u = await auth.verify(m.token);
           ws.user = { uid: u.uid, name: String(m.name || u.name || '').replace(/[<>]/g, '').slice(0, 24) };
           ws.send(JSON.stringify({ t: 'authok', uid: u.uid }));
-          if (ws.device) social.hello(ws, { device: ws.device, screen: ws.screen });
         } catch (e) {
           ws.user = null;
-          ws.send(JSON.stringify({ t: 'autherr', msg: e.message }));
+          ws.send(JSON.stringify({ t: 'autherr', msg: e.message, banned: !!e.banned }));
+          return;
         }
+        // Gast-Zählung auf das Konto umstellen (Fehler hier dürfen die Anmeldung nie kaputt machen)
+        try { if (ws.device) social.hello(ws, { device: ws.device, screen: ws.screen }); } catch (e) { console.error('hello nach Anmeldung', e); }
         return;
       }
       if (m.t === 'hello') { ws.device = String(m.device || '').slice(0, 24); ws.screen = String(m.screen || '').slice(0, 16); }

@@ -15,6 +15,7 @@ Dazu Statistik (Heatmap, Felder, Average, Doppelquote …), Konten per Google od
 | `store.js` | Dauerhafter Speicher auf dem Server (Firestore mit Dienstkonto, sonst Datei `data/store.json`) |
 | `social.js` | Trophäen & Ligen, Dartclubs mit Chat, Spielzeit, Wochenturnier, Bug-Meldungen, Chef-Zahlen |
 | `guard.js` | Sicherheit: Sicherheits-Header (CSP), Begrenzung von Verbindungen und Nachrichten |
+| `moderation.js` | Spieler melden (Bilder, Spielverlauf, Screenshot) und Sperren |
 | `admin.js` + `admin/` | Chef-Übersicht unter `/admin` (nur für dich) |
 | `reports.js` | Meldungen per Telegram (oder Discord/Brevo) + Übersicht `/admin/meldungen` |
 | `public/game.js` | Spiellogik X01 (Bust, Double-Out, Undo, Checkout-Vorschläge), läuft im Browser und auf dem Server |
@@ -37,6 +38,14 @@ Dazu Statistik (Heatmap, Felder, Average, Doppelquote …), Konten per Google od
 | `public/firebase-config.js` | **Deine Firebase-Zugangsdaten** (nicht im ZIP, bleibt bei dir) |
 | `firestore.rules` | Sicherheitsregeln für die Datenbank (in Firebase einfügen) |
 | `test/` | `npm test`: Regeln, Erkennung, Pfeile ziehen, Online, Turniere, Kopplung, 2 Kameras, Anmeldung, Lernpfad, Sprachbefehle |
+
+## Neu in Version 2.6.1 – Melden & Sperren
+
+- **Spieler melden** (Schummeln, Kamera aus, falsche Pfeile, Beleidigung): direkt im laufenden Online-Spiel mit dem Knopf „🚩 Melden“ beim Live-Bild des Gegners, nach dem Spiel („Gegner melden“) und in jedem Spielerprofil („🚩 Melden“). Mit Grund, Beschreibung und Screenshot; im Spiel werden die letzten Kamerabilder und der Spielverlauf automatisch mitgeschickt.
+- **Chef-Übersicht** `/admin` → „🚩 Schummel-Meldungen“: Bilder ansehen, Spielverlauf, wie oft der Spieler schon gemeldet wurde, **Sperren** (1/3/7/30 Tage oder dauerhaft, mit Grund) oder „Erledigt“. Liste „⛔ Gesperrte Spieler“ mit „Entsperren“. Spieler lassen sich auch über die Suche direkt sperren.
+- Gesperrte Konten fliegen sofort raus, sehen Dauer und Grund und können nicht mehr online spielen, keine Trophäen sammeln, nicht im Club schreiben und stehen in keiner Rangliste. „Problem melden“ geht weiterhin.
+- Behoben: Fehlermeldung „social.hello is not a function“ (z. B. bei Rangliste → Trophäen); dadurch klappte auch die Anmeldung beim Server manchmal nicht.
+- Wichtig: Die neue `firestore.rules` einmal in Firebase einfügen (sperrt Gesperrte aus der Weltrangliste).
 
 ## Neu in Version 2.6 – Launch-Version
 

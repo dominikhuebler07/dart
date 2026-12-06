@@ -21,7 +21,7 @@ function createReports(opts = {}) {
   const list = []; // letzte Meldungen (gehen bei einem Neustart verloren – die Nachricht bleibt)
 
   const esc = (s) => String(s == null ? '' : s).replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
-  const kindName = { friends: 'Spiel mit Freunden', quick: 'Zufallsgegner', tourn: 'Turnier' };
+  const kindName = { friends: 'Spiel mit Freunden', quick: 'Zufallsgegner', tourn: 'Turnier', profil: 'Spielerprofil' };
   const jpeg = (f) => Buffer.from(String(f.img).split(',')[1] || '', 'base64');
 
   function html(r, withImages) {
@@ -34,7 +34,7 @@ Kamera des Gemeldeten zuletzt aktiv: <b>${r.targetCam ? 'ja' : 'NEIN'}</b> · Me
 ${r.log.map((p) => `<p><b>${esc(p.name)}</b> (Rest ${p.score})<br>${p.turns.map(esc).join('<br>') || '–'}</p>`).join('')}
 <h3>Kamerabilder des Gemeldeten (${r.frames.length})</h3>
 ${withImages ? r.frames.map((f) => `<figure style="display:inline-block;margin:4px"><img src="${f.img}" style="max-width:320px;border:1px solid #888"><figcaption>${esc(new Date(f.ts).toLocaleTimeString('de-AT'))}${f.dart ? ' · Treffer ' + esc(f.dart) : ''}</figcaption></figure>`).join('') : '<p>Siehe Anhänge.</p>'}
-<p style="color:#888">Sperren: Konto-ID in der Render-Umgebungsvariable BANNED_UIDS eintragen (mehrere mit Komma trennen).</p>`;
+<p style="color:#888">Sperren: in der Chef-Übersicht /admin unter „Schummel-Meldungen“.</p>`;
   }
 
   // kurzer Text für Telegram/Discord
@@ -48,7 +48,7 @@ ${withImages ? r.frames.map((f) => `<figure style="display:inline-block;margin:4
       `Grund: ${b(r.reason || '–')}${r.text ? '\n„' + t(r.text) + '“' : ''}`,
       `${t(kindName[r.kind] || r.kind)} · Raum ${t(r.room)} · ${t(new Date(r.at).toLocaleString('de-AT', { timeZone: 'Europe/Vienna' }))}`,
       `Kamera des Gemeldeten aktiv: ${r.targetCam ? 'ja' : b('NEIN')} · ${r.frames.length} Bilder`,
-      `Konto-ID (zum Sperren): ${c(r.target.uid || '–')}`,
+      `Konto-ID: ${c(r.target.uid || '–')} · Sperren in /admin`,
       '',
       ...r.log.map((p) => `${b(p.name)} (Rest ${p.score}): ${t(p.turns.slice(-4).join(' | ') || '–')}`),
     ];

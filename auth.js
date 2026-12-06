@@ -26,12 +26,13 @@ function createAuth(opts = {}) {
 
   const b64 = (s) => Buffer.from(s.replace(/-/g, '+').replace(/_/g, '/'), 'base64');
 
-  async function verify(token) {
+  let banCheck = null; // (uid) => Meldungstext, wenn gesperrt
+  async function verify(token, o = {}) {
     token = String(token || '');
     if (dev && token.startsWith('dev:')) {
       const [, uid, name] = token.split(':');
       if (!uid) throw new Error('Test-Anmeldung ungültig');
-      return check({ uid, name: name || uid, email: (name || uid) + '@test', emailVerified: true, dev: true });
+      return check({ uid, name: name || uid, email: (name || uid) + '@test', emailVerified: true, dev: true }, o);
     }
     const parts = token.split('.');
     if (parts.length !== 3) throw new Error('Anmeldung ungültig');
@@ -50,15 +51,17 @@ function createAuth(opts = {}) {
     if (!(payload.exp > now - 30)) throw new Error('Anmeldung abgelaufen');
     if (!(payload.iat <= now + 300)) throw new Error('Anmeldung ungültig (Zeit)');
     if (!payload.sub) throw new Error('Anmeldung ungültig');
-    return check({ uid: payload.sub, name: payload.name || (payload.email ? String(payload.email).split('@')[0] : ''), email: payload.email || '', emailVerified: payload.email_verified === true });
+    return check({ uid: payload.sub, name: payload.name || (payload.email ? String(payload.email).split('@')[0] : ''), email: payload.email || '', emailVerified: payload.email_verified === true }, o);
   }
 
-  function check(u) {
-    if (banned.has(u.uid)) throw new Error('Dieses Konto ist für Online-Spiele gesperrt.');
+  function check(u, o = {}) {
+    if (o.ignoreBan) return u;
+    const msg = banned.has(u.uid) ? 'Dieses Konto ist für Online-Spiele gesperrt.' : banCheck && banCheck(u.uid);
+    if (msg) { const e = new Error(msg); e.banned = true; throw e; }
     return u;
   }
 
-  return { verify, projectId, dev, ban: (uid) => banned.add(uid), isBanned: (uid) => banned.has(uid) };
+  return { verify, projectId, dev, ban: (uid) => banned.add(uid), isBanned: (uid) => banned.has(uid) || !!(banCheck && banCheck(uid)), setBanCheck: (fn) => { banCheck = fn; } };
 }
 
 module.exports = { createAuth };

@@ -57,6 +57,8 @@ function createSocial(opts = {}) {
   const store = opts.store;
   const now = opts.now || (() => Date.now());
   const notifyBug = opts.notifyBug || (async () => {});
+  const isBanned = opts.isBanned || (() => false);
+  const onProfileReport = opts.onProfileReport || (async () => ({ error: 'Melden ist gerade nicht möglich.' }));
   const sockets = new Map(); // uid -> Set(ws)
   const live = new Map();    // ws -> { uid, guest, screen, mode, playing, since, seen }
   const pairs = new Map();   // "uidA|uidB|tag" -> Anzahl gewerteter Spiele heute
@@ -195,7 +197,7 @@ function createSocial(opts = {}) {
   let topCache = null;
   function trophyTop(n = 50) {
     if (topCache && now() - topCache.at < 15e3 && topCache.n >= n) return topCache.list.slice(0, n);
-    const list = [...store.all('players').entries()].filter(([, p]) => (p.trophies || 0) > 0)
+    const list = [...store.all('players').entries()].filter(([uid, p]) => (p.trophies || 0) > 0 && !isBanned(uid))
       .sort((a, b) => b[1].trophies - a[1].trophies).slice(0, n)
       .map(([uid, p]) => ({ uid, name: p.name, trophies: p.trophies, icon: league(p.trophies).icon }));
     topCache = { at: now(), n, list };
@@ -234,6 +236,7 @@ function createSocial(opts = {}) {
   function clubOf(uid) { const p = store.get('players', uid); return p && p.club && store.get('clubs', p.club) ? p.club : null; }
 
   function club(ws, m) {
+    if (!ws.user && m.t === 'clubget') return send(ws, { t: 'club', club: null }); // Gast: einfach kein Club (nicht zur Anmeldung schicken)
     if (!ws.user) return send(ws, { t: 'needauth' });
     const uid = ws.user.uid, p = player(uid, ws.user.name);
     const err = (msg) => send(ws, { t: 'error', msg });
@@ -385,6 +388,20 @@ function createSocial(opts = {}) {
     return id;
   }
 
+  // ================= Melden & Sperren =================
+  async function preport(ws, m) {
+    if (!ws.user) return send(ws, { t: 'needauth' });
+    const r = await onProfileReport({ uid: ws.user.uid, name: player(ws.user.uid, ws.user.name).name }, { uid: m.uid, reason: m.reason, text: m.text, img: m.img });
+    if (r && r.error) return send(ws, { t: 'error', msg: r.error });
+    send(ws, { t: 'reported', again: !!(r && r.again), id: r && r.id });
+  }
+  // nach einer Sperre: aus Wochenturnier und Ranglisten nehmen
+  function banned(uid) {
+    topCache = null;
+    const w = weeklyDoc();
+    if (w.reg[uid]) { delete w.reg[uid]; store.set('weekly', w.id, w); }
+  }
+
   // ================= Chef-Übersicht =================
   function overview(extra = {}) {
     const t = now();
@@ -427,7 +444,7 @@ function createSocial(opts = {}) {
     };
   }
 
-  const TYPES = new Set(['hello', 'activity', 'gamedone', 'statsync', 'setdarts', 'profile', 'trophytop', 'clubget', 'clubcreate', 'clubjoin', 'clubleave', 'clubkick', 'clubedit', 'clubmsg', 'clubdelmsg', 'weekly', 'weeklyreg', 'weeklyunreg']);
+  const TYPES = new Set(['hello', 'activity', 'gamedone', 'statsync', 'setdarts', 'profile', 'trophytop', 'clubget', 'clubcreate', 'clubjoin', 'clubleave', 'clubkick', 'clubedit', 'clubmsg', 'clubdelmsg', 'weekly', 'weeklyreg', 'weeklyunreg', 'preport']);
   function handle(ws, m, ctx = {}) {
     switch (m.t) {
       case 'hello': return hello(ws, m);
@@ -437,12 +454,13 @@ function createSocial(opts = {}) {
       case 'setdarts': return setDarts(ws, m);
       case 'profile': return send(ws, { t: 'profile', profile: publicProfile(String(m.uid || '')) });
       case 'trophytop': return send(ws, { t: 'trophytop', list: trophyTop(50) });
+      case 'preport': return preport(ws, m);
       case 'weekly': case 'weeklyreg': case 'weeklyunreg': return weekly(ws, m, ctx.weeklyLive);
       default: if (m.t.startsWith('club')) return club(ws, m);
     }
   }
 
-  return { TYPES, handle, detach, rate, trophiesOf, trophyTop, publicProfile, player, bug, overview, weeklySlot: () => weeklySlot(now()), isRegistered, weeklyChampion, weeklyView, live, league };
+  return { TYPES, handle, hello, detach, banned, rate, trophiesOf, trophyTop, publicProfile, player, bug, overview, weeklySlot: () => weeklySlot(now()), isRegistered, weeklyChampion, weeklyView, live, league };
 }
 
 module.exports = { createSocial, weeklySlot, viennaTime, viennaParts, league, LEAGUES, TROPHY_WIN, TROPHY_LOSS };

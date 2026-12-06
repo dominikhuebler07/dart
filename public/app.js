@@ -613,8 +613,9 @@
       $('#w-home').textContent = 'Zum Turnierbaum';
     } else { $('#w-rematch').classList.remove('hidden'); $('#w-home').textContent = 'Zur Startseite'; }
     $('#w-undo').classList.toggle('hidden', !canEdit() || !!ff || quick); // gegen Fremde ist das Ergebnis endgültig (Trophäen)
+    $('#w-report').classList.toggle('hidden', !(mode === 'online' && game.players.some((p) => p.id !== myId)));
     const tr = window.DS.lastTrophy, trEl = $('#win-trophies');
-    if (quick && tr && Date.now() - tr.at < 15000) { trEl.textContent = `${tr.delta > 0 ? '+' : '−'}${Math.abs(tr.delta)} 🏆 · jetzt ${tr.total} Trophäen`; trEl.className = 'win-trophies ' + (tr.delta > 0 ? 'up' : 'down'); }
+    if (quick && tr && Date.now() - tr.at < 15000) { trEl.textContent = tr.delta ? `${tr.delta > 0 ? '+' : '−'}${Math.abs(tr.delta)} 🏆 · jetzt ${tr.total} Trophäen` : `🏆 bleibt bei ${tr.total}`; trEl.className = 'win-trophies ' + (tr.delta > 0 ? 'up' : 'down'); }
     else trEl.className = 'win-trophies hidden';
     if (!dlg.open) dlg.showModal();
   }
@@ -2055,7 +2056,7 @@
   // online-fähig? (verbunden + angemeldet)
   async function goOnline() {
     try { await connect(); } catch (e) { toast(e.message); return false; }
-    if (!(await ensureAuth())) { toast('Anmeldung beim Server fehlgeschlagen – bitte neu anmelden.', 4500); return false; }
+    if (!(await ensureAuth())) { toast(window.DS.bannedMsg || 'Anmeldung beim Server fehlgeschlagen – bitte neu anmelden.', window.DS.bannedMsg ? 9000 : 4500); return false; }
     return true;
   }
 
@@ -2078,15 +2079,23 @@
     switch (m.t) {
       case 'authok':
         net.authed = true;
+        window.DS.bannedMsg = null;
         if (authWaiter) authWaiter(true);
         break;
       case 'autherr':
         net.authed = false;
+        if (m.banned) window.DS.bannedMsg = m.msg;
         if (authWaiter) authWaiter(false);
-        toast(m.msg, 5000);
+        toast(m.msg, m.banned ? 9000 : 5000);
+        break;
+      case 'banned':
+        window.DS.bannedMsg = m.msg;
+        toast(m.msg, 12000);
+        if (mode === 'online' || screen === 'queue' || screen === 'tlobby') goHome();
         break;
       case 'needauth':
-        requireAccount('Online-Spiele');
+        if (window.DS.bannedMsg) toast(window.DS.bannedMsg, 9000);
+        else requireAccount('Online-Spiele');
         break;
       case 'joined':
         myId = m.id;
@@ -2274,18 +2283,17 @@
     box.classList.toggle('nocam', !(rp && rp.cam));
   }
   setInterval(() => { if (screen === 'game' && mode === 'online') renderOpp(); }, 2000);
-  $('#b-report').onclick = () => {
-    const p = oppShown && game && game.players.find((x) => x.id === oppShown);
-    if (!p) return;
-    $('#rp-who').textContent = `Du meldest ${p.name}. Die letzten Kamerabilder und der Spielverlauf werden mitgeschickt.`;
-    $('#rp-text').value = '';
-    $('#rp-send').onclick = () => {
-      const reason = (document.querySelector('#rp-reasons input:checked') || {}).value || 'Sonstiges';
-      send({ t: 'report', target: p.id, reason, text: $('#rp-text').value.trim() });
-      $('#dlg-report').close();
-    };
-    $('#dlg-report').showModal();
-  };
+  // Gegner im laufenden Online-Spiel melden (mit Kamerabildern und Spielverlauf)
+  function reportOpponent(pid) {
+    const others = game ? game.players.filter((x) => x.id !== myId) : [];
+    const p = (pid && others.find((x) => x.id === pid)) || others[0];
+    if (!p || mode !== 'online') return;
+    const rp = room && room.players && room.players.find((x) => x.id === p.id);
+    window.DS.community.reportPlayer({ target: p.id, uid: rp && rp.uid, name: p.name });
+  }
+  window.DS.reportOpponent = reportOpponent;
+  $('#b-report').onclick = () => reportOpponent(oppShown);
+  $('#w-report').onclick = () => { $('#dlg-win').close(); reportOpponent(oppShown); };
 
   // Eigenes Kamerabild senden: an Gegner (online, eigener Zug) und an gekoppelte Bildschirme
   const shot = document.createElement('canvas');

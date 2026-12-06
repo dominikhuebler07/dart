@@ -11,11 +11,13 @@ service cloud.firestore {
       allow read, write: if request.auth != null && request.auth.uid == uid;
     }
 
-    // Weltrangliste: alle dürfen lesen, jeder nur seinen eigenen Eintrag schreiben (mit Plausibilitätsprüfung)
+    // Weltrangliste: alle dürfen lesen, jeder nur seinen eigenen Eintrag schreiben (mit Plausibilitätsprüfung).
+    // Gesperrte Konten (Eintrag in „bans“, setzt nur der Server) dürfen nichts mehr eintragen.
     match /leaderboard/{uid} {
       allow read: if true;
       allow delete: if request.auth != null && request.auth.uid == uid;
       allow create, update: if request.auth != null && request.auth.uid == uid
+        && !exists(/databases/$(database)/documents/bans/$(request.auth.uid))
         && request.resource.data.keys().hasOnly(['name', 'photo', 'avg', 'darts', 'games', 'wins', 't180', 'bestCheckout', 'bestAvg', 'rankAvg', 'updatedAt'])
         && (!('photo' in request.resource.data) || request.resource.data.photo == ''
             || (request.resource.data.photo is string && request.resource.data.photo.size() <= 400
@@ -29,7 +31,7 @@ service cloud.firestore {
     }
 
     // Trophäen, Clubs, Chat, Spielzeit, Wochenturnier, Bug-Meldungen (players, clubs, clubchat, weekly, metrics,
-    // bugs, bugimg, config) schreibt NUR der Server mit seinem Dienstkonto. Für Browser gibt es hier absichtlich
+    // bugs, bugimg, config, reports, repimg, bans) schreibt NUR der Server mit seinem Dienstkonto. Für Browser gibt es hier absichtlich
     // keine Regel – damit ist jeder direkte Zugriff verboten.
 
     // ---------- Warteliste ----------

@@ -524,10 +524,12 @@ function createRooms(opts = {}) {
       reason: String(m.reason || '').slice(0, 60), text: String(m.text || '').slice(0, 600),
       reporter: { uid: ws.user.uid, name: me.name }, target: { uid: target.uid || null, name: target.name },
       targetCam: !!(room.lastFrame.get(target.id) && now() - room.lastFrame.get(target.id) < 15000),
-      log, frames: (room.frames.get(target.id) || []).slice(-6),
+      log, frames: (room.frames.get(target.id) || []).slice(-6), shot: typeof m.img === 'string' ? m.img : null,
     };
-    onReport(rep);
-    send(ws, { t: 'reported', id: rep.id });
+    Promise.resolve(onReport(rep)).then((r) => {
+      if (r && r.error) { room.reported.delete(key); return send(ws, { t: 'error', msg: r.error }); }
+      send(ws, { t: 'reported', id: (r && r.id) || rep.id });
+    }).catch((e) => { console.error('Meldung fehlgeschlagen', e); room.reported.delete(key); send(ws, { t: 'error', msg: 'Meldung konnte nicht gespeichert werden – bitte noch einmal versuchen.' }); });
   }
   const lbl = (d) => (!d || !d.seg ? 'Miss' : d.seg === 25 ? (d.mult === 2 ? 'Bull' : '25') : (d.mult === 3 ? 'T' : d.mult === 2 ? 'D' : '') + d.seg);
 

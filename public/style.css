@@ -628,7 +628,8 @@ body:not(.in-game) .sstrip { bottom: calc(var(--tabbar-h) + env(safe-area-inset-
 .dv-list li { align-items: center; gap: 10px; }
 .small-btn { padding: 6px 10px; font-size: 0.85rem; }
 .rp-reasons { display: flex; flex-direction: column; gap: 8px; }
-.rp-reasons label { display: flex; gap: 8px; align-items: center; }
+.rp-reasons label { display: flex; gap: 10px; align-items: flex-start; text-align: left; justify-content: flex-start; }
+.rp-reasons input { width: auto; flex: none; margin: 3px 0 0; }
 #rp-text { width: 100%; resize: vertical; background: var(--surface-2); border: 1px solid var(--line); border-radius: 10px; padding: 10px; color: var(--text); }
 
 /* ---------- Bildschirm-Modus (Fernseher / Laptop) ---------- */
@@ -869,3 +870,7 @@ dialog.help-dlg { width: min(620px, calc(100vw - 20px)); max-height: calc(100dvh
 .win-trophies.down { color: #ff7b73; }
 #scoreboard .nm[data-uid] { cursor: pointer; text-decoration: underline dotted; text-underline-offset: 3px; }
 .btn.small { padding: 6px 10px; font-size: 0.85rem; }
+.danger-text { color: #ff9a8f !important; }
+
+.report-btn { background: rgba(229, 50, 43, 0.14); color: #ff9a8f; border: 1px solid rgba(229, 50, 43, 0.6); border-radius: 999px; padding: 5px 12px; font: inherit; font-size: 0.85rem; font-weight: 700; cursor: pointer; flex: none; }
+.report-btn:active { transform: scale(0.97); }

@@ -53,7 +53,7 @@
     if (me.profile) { me.profile.trophies = m.total; me.profile.league = m.league; me.profile.leagueIcon = m.leagueIcon; }
     const up = m.delta > 0;
     DS.lastTrophy = { delta: m.delta, total: m.total, at: Date.now() };
-    DS.toast(`${up ? '+' : '−'}${Math.abs(m.delta)} 🏆  ·  jetzt ${m.total} Trophäen (${m.leagueIcon} ${m.league})`, 5000);
+    DS.toast(m.delta ? `${up ? '+' : '−'}${Math.abs(m.delta)} 🏆  ·  jetzt ${m.total} Trophäen (${m.leagueIcon} ${m.league})` : `Niederlage – deine Trophäen bleiben bei ${m.total} (weniger als 0 geht nicht)`, 5000);
     const box = $('#win-trophies');
     if (box) { box.textContent = `${up ? '+' : '−'}${Math.abs(m.delta)} 🏆 · ${m.total} Trophäen`; box.className = 'win-trophies ' + (up ? 'up' : 'down'); }
   });
@@ -77,7 +77,7 @@
   let lastWeeklyAsk = 0;
   function askWeekly() { lastWeeklyAsk = Date.now(); send({ t: 'weekly' }); }
   net.on('open', () => { askWeekly(); if (acct().user) setTimeout(() => send({ t: 'clubget' }), 800); });
-  window.addEventListener('account', () => setTimeout(() => { if (net.open) { send({ t: 'clubget' }); askWeekly(); } }, 1500));
+  window.addEventListener('account', () => setTimeout(() => { if (net.open) { if (acct().user) send({ t: 'clubget' }); askWeekly(); } }, 1500));
 
   async function ensure() {
     if (!net.open) { try { await net.connect(); } catch (_) { DS.toast('Keine Verbindung zum Server'); return false; } }
@@ -186,6 +186,16 @@
       <h4>Darts</h4><p>${p.darts ? dartsText(p.darts) : '<span class="muted">Noch keine Darts eingetragen.</span>'}</p>
       ${p.weeklyWins ? `<p>🏆 ${p.weeklyWins}× Wochenturnier gewonnen</p>` : ''}
       <p class="muted small">Dabei seit ${p.since ? new Date(p.since).toLocaleDateString('de-AT') : '–'} · ${Math.round(p.minutes / 60)} h gespielt</p>`;
+    const mine = acct().user && acct().user.uid === p.uid;
+    $('#pp-report').classList.toggle('hidden', !!mine);
+    $('#pp-report').onclick = () => {
+      $('#dlg-player').close();
+      // spielt der Spieler gerade gegen mich? Dann mit Kamerabildern und Spielverlauf melden
+      const room = DS.room, game = DS.game;
+      const rp = DS.mode === 'online' && DS.screen === 'game' && room && room.players && room.players.find((x) => x.uid === p.uid && x.id !== DS.myId);
+      if (rp && game && game.players.some((x) => x.id === rp.id) && DS.reportOpponent) DS.reportOpponent(rp.id);
+      else reportPlayer({ uid: p.uid, name: p.name });
+    };
     $('#dlg-player').showModal();
   }
   document.addEventListener('click', (e) => {
@@ -320,15 +330,16 @@
 
   // ---------- Problem melden ----------
   let bugImg = null;
-  function shrink(file) {
+  function shrink(file, maxSide = 1280, maxLen = 850e3) {
     return new Promise((res) => {
       const img = new Image();
       img.onload = () => {
-        const k = Math.min(1, 1280 / Math.max(img.width, img.height));
+        const k = Math.min(1, maxSide / Math.max(img.width, img.height));
         const c = document.createElement('canvas'); c.width = Math.round(img.width * k); c.height = Math.round(img.height * k);
         c.getContext('2d').drawImage(img, 0, 0, c.width, c.height);
         let q = 0.8, out = c.toDataURL('image/jpeg', q);
-        while (out.length > 850e3 && q > 0.35) { q -= 0.1; out = c.toDataURL('image/jpeg', q); }
+        while (out.length > maxLen && q > 0.25) { q -= 0.1; out = c.toDataURL('image/jpeg', q); }
+        if (out.length > maxLen) out = null;
         URL.revokeObjectURL(img.src);
         res(out);
       };
@@ -382,6 +393,43 @@
     } catch (e) { err(e.message); }
     btn.disabled = false;
   };
+  // ---------- Spieler melden (Schummeln, Beleidigung …) ----------
+  // target = Spieler-ID im laufenden Online-Spiel (dann schickt der Server Kamerabilder + Spielverlauf mit),
+  // sonst wird über die Konto-ID gemeldet (z. B. aus Profil, Club oder Rangliste).
+  let rpImg = null;
+  async function reportPlayer(o) {
+    if (!o || (!o.target && !o.uid)) return;
+    if (!(await ensure())) return;
+    rpImg = null;
+    $('#rp-text').value = '';
+    $('#rp-prev').classList.add('hidden');
+    $('#rp-err').classList.add('hidden');
+    $('#rp-who').textContent = o.target ? `Du meldest ${o.name}. Die letzten Kamerabilder und der Spielverlauf werden automatisch mitgeschickt.` : `Du meldest ${o.name}.`;
+    $('#rp-note').textContent = o.target ? 'Wir schauen uns die Kamerabilder, den Spielverlauf und deinen Screenshot an. Falsche Meldungen können zur Sperre führen.' : 'Beschreib kurz, was passiert ist, und häng am besten einen Screenshot an. Falsche Meldungen können zur Sperre führen.';
+    const first = document.querySelector('#rp-reasons input'); if (first) first.checked = true;
+    $('#rp-send').disabled = false;
+    $('#rp-send').onclick = () => {
+      const reason = (document.querySelector('#rp-reasons input:checked') || {}).value || 'Sonstiges';
+      const text = $('#rp-text').value.trim();
+      if (!o.target && text.length < 3 && !rpImg) { $('#rp-err').textContent = 'Bitte beschreib kurz, was passiert ist, oder häng einen Screenshot an.'; $('#rp-err').classList.remove('hidden'); return; }
+      if (!net.open) { $('#rp-err').textContent = 'Keine Verbindung – bitte gleich noch einmal versuchen.'; $('#rp-err').classList.remove('hidden'); return; }
+      $('#rp-send').disabled = true;
+      net.send(o.target ? { t: 'report', target: o.target, reason, text, img: rpImg || undefined } : { t: 'preport', uid: o.uid, reason, text, img: rpImg || undefined });
+      $('#dlg-report').close();
+      DS.toast('Meldung wird gesendet …');
+    };
+    $('#dlg-report').showModal();
+  }
+  $('#rp-pick').onclick = () => $('#rp-file').click();
+  $('#rp-file').onchange = async (e) => {
+    const f = e.target.files && e.target.files[0];
+    e.target.value = '';
+    if (!f) return;
+    rpImg = await shrink(f, 1024, 200e3); // muss in eine Nachricht passen
+    if (rpImg) { $('#rp-prev').src = rpImg; $('#rp-prev').classList.remove('hidden'); }
+    else DS.toast('Das Bild konnte nicht gelesen werden.');
+  };
+
   // Knopf in den Einstellungen (neben der Spielerklärung)
   (() => {
     const form = $('#dlg-settings form');
@@ -394,5 +442,5 @@
     if (help) help.after(b); else form.prepend(b);
   })();
 
-  DS.community = { trophyTop, showPlayer, renderProfile, renderClub, reportBug, get profile() { return me.profile; } };
+  DS.community = { trophyTop, showPlayer, renderProfile, renderClub, reportBug, reportPlayer, get profile() { return me.profile; } };
 })();

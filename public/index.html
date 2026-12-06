@@ -180,7 +180,7 @@
       </div>
 
       <div id="opp-cam" class="opp-cam hidden">
-        <div class="opp-head"><span id="opp-title">Live-Bild</span><button class="link danger-link" id="b-report">Melden</button></div>
+        <div class="opp-head"><span id="opp-title">Live-Bild</span><button class="report-btn" id="b-report" aria-label="Gegner melden">🚩 Melden</button></div>
         <div class="opp-img"><img id="opp-img" alt="Live-Bild der Scheibe des Gegners" /><div id="opp-none" class="opp-none">Noch kein Kamerabild</div><span id="opp-dart" class="opp-dart"></span></div>
       </div>
       <div id="cam-slot"></div>
@@ -532,7 +532,7 @@
   </dialog>
 
   <dialog id="dlg-player">
-    <form method="dialog" class="dlg"><div id="player-body"></div><div class="row"><button value="ok" class="btn cta">Schließen</button></div></form>
+    <form method="dialog" class="dlg"><div id="player-body"></div><div class="row"><button type="button" class="btn ghost danger-text hidden" id="pp-report">🚩 Melden</button><button value="ok" class="btn cta">Schließen</button></div></form>
   </dialog>
 
   <dialog id="dlg-win">
@@ -543,6 +543,7 @@
       <p id="win-trophies" class="win-trophies hidden"></p>
       <button type="button" class="btn cta wide" id="w-rematch">Revanche</button>
       <button type="button" class="btn ghost wide" id="w-undo">Letzten Pfeil zurücknehmen</button>
+      <button type="button" class="btn ghost wide danger-text hidden" id="w-report">🚩 Gegner melden</button>
       <button type="button" class="btn ghost wide" id="w-home">Zur Startseite</button>
     </form>
   </dialog>
@@ -557,10 +558,17 @@
         <label><input type="radio" name="rp" value="Keine Kamera" /> Kamera aus oder Scheibe nicht im Bild</label>
         <label><input type="radio" name="rp" value="Pfeile von Hand erfunden" /> Pfeile von Hand eingetragen, die nicht stimmen</label>
         <label><input type="radio" name="rp" value="Beleidigender Name" /> Beleidigender Name</label>
+        <label><input type="radio" name="rp" value="Beleidigung im Chat" /> Beleidigung oder Spam im Club-Chat</label>
         <label><input type="radio" name="rp" value="Sonstiges" /> Sonstiges</label>
       </div>
       <textarea id="rp-text" maxlength="600" rows="3" placeholder="Was ist passiert? (freiwillig)"></textarea>
-      <p class="muted small">Wir schauen uns die letzten Kamerabilder und den Spielverlauf an. Falsche Meldungen können zur Sperre führen.</p>
+      <div class="bug-shot">
+        <button type="button" class="btn" id="rp-pick">Screenshot hinzufügen</button>
+        <input type="file" id="rp-file" accept="image/*" hidden />
+        <img id="rp-prev" alt="Vorschau" class="hidden" />
+      </div>
+      <p class="muted small" id="rp-note">Wir schauen uns die letzten Kamerabilder und den Spielverlauf an. Falsche Meldungen können zur Sperre führen.</p>
+      <p class="err hidden" id="rp-err"></p>
       <button type="button" class="btn cta wide" id="rp-send">Meldung senden</button>
       <button value="cancel" class="btn ghost wide">Abbrechen</button>
     </form>

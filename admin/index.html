@@ -33,6 +33,17 @@ pre { white-space: pre-wrap; word-break: break-word; background: var(--s2); padd
 .pill { display: inline-block; padding: 1px 8px; border-radius: 999px; background: var(--s2); font-size: 12px; margin: 1px; }
 svg text { fill: var(--dim); font-size: 10px; }
 .warn { border-color: var(--b); }
+.kpi.alert b { color: var(--red); }
+.rep { border: 1px solid var(--line); border-left: 4px solid var(--red); border-radius: 10px; padding: 10px; margin: 8px 0; }
+.rep.erledigt { opacity: .55; border-left-color: var(--line); }
+.rep .imgs { display: flex; flex-wrap: wrap; gap: 8px; }
+.rep figure { margin: 0; }
+.rep figure img { max-width: 300px; max-height: 300px; border-radius: 8px; display: block; border: 1px solid var(--line); }
+.rep figcaption { font-size: 12px; color: var(--dim); }
+.btn.danger { background: #5a1714; border-color: var(--red); color: #fff; }
+.pill.red { background: var(--red); color: #fff; }
+select { background: var(--s2); color: var(--t); border: 1px solid var(--line); border-radius: 8px; padding: 6px 8px; }
+details summary { cursor: pointer; color: var(--b); }
 </style>
 </head><body>
 <div id="login" class="card">

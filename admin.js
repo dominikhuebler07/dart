@@ -5,7 +5,7 @@
 const crypto = require('crypto');
 const path = require('path');
 
-function createAdmin({ app, express, auth, store, social, reports, guard, extra }) {
+function createAdmin({ app, express, auth, store, social, reports, guard, moderation, extra }) {
   const emails = new Set(String(process.env.ADMIN_EMAILS || '').toLowerCase().split(/[\s,;]+/).filter(Boolean));
   const uids = new Set(String(process.env.ADMIN_UIDS || '').split(/[\s,;]+/).filter(Boolean));
   const KEY = process.env.ADMIN_KEY || '';
@@ -16,7 +16,7 @@ function createAdmin({ app, express, auth, store, social, reports, guard, extra 
     if (KEY && key && same(key, KEY)) return { via: 'key', name: 'Admin' };
     const h = req.get('authorization') || '';
     if (h.startsWith('Bearer ')) {
-      const u = await auth.verify(h.slice(7));
+      const u = await auth.verify(h.slice(7), { ignoreBan: true });
       if (uids.has(u.uid) || (u.emailVerified && u.email && emails.has(u.email.toLowerCase()))) return { via: 'konto', name: u.name, email: u.email };
     }
     return null;
@@ -49,7 +49,7 @@ function createAdmin({ app, express, auth, store, social, reports, guard, extra 
   app.get('/api/admin/overview', gate(async (_req, res) => {
     const slow = await slowNumbers();
     const ex = extra();
-    res.json({ ...social.overview({ weeklyLive: ex.weeklyLive }), ...ex, accounts: slow.accounts, accountsErr: slow.accountsErr || null, waitlist: slow.waitlist, config: store.get('config', 'main') || {} });
+    res.json({ ...social.overview({ weeklyLive: ex.weeklyLive }), ...ex, fair: moderation.view(), accounts: slow.accounts, accountsErr: slow.accountsErr || null, waitlist: slow.waitlist, config: store.get('config', 'main') || {} });
   }));
   app.get('/api/admin/bug/:id/img', gate(async (req, res) => {
     const d = await store.getRemote('bugimg', String(req.params.id).slice(0, 40));
@@ -66,8 +66,25 @@ function createAdmin({ app, express, auth, store, social, reports, guard, extra 
     const list = [...store.all('players').entries()]
       .filter(([uid, p]) => !q || uid.toLowerCase().includes(q) || String(p.name || '').toLowerCase().includes(q))
       .sort((a, b) => (b[1].lastSeen || 0) - (a[1].lastSeen || 0)).slice(0, 100)
-      .map(([uid, p]) => ({ uid, name: p.name, trophies: p.trophies || 0, minutes: Math.round(p.minutes || 0), openMin: Math.round(p.openMin || 0), sessions: p.sessions || 0, games: p.games || {}, firstSeen: p.firstSeen, lastSeen: p.lastSeen, club: p.club ? (store.get('clubs', p.club) || {}).name || null : null, avg: p.stats ? p.stats.avg : null, darts: p.darts || null }));
+      .map(([uid, p]) => ({ uid, banned: moderation.banInfo(uid), name: p.name, trophies: p.trophies || 0, minutes: Math.round(p.minutes || 0), openMin: Math.round(p.openMin || 0), sessions: p.sessions || 0, games: p.games || {}, firstSeen: p.firstSeen, lastSeen: p.lastSeen, club: p.club ? (store.get('clubs', p.club) || {}).name || null : null, avg: p.stats ? p.stats.avg : null, darts: p.darts || null }));
     res.json({ list });
+  }));
+  // ---------- Fair Play: Meldungen & Sperren ----------
+  app.get('/api/admin/report/:id/img', gate(async (req, res) => res.json(await moderation.images(String(req.params.id).slice(0, 40)))));
+  app.post('/api/admin/report/:id', express.json({ limit: '10kb' }), gate(async (req, res) => {
+    const id = String(req.params.id).slice(0, 40);
+    if (req.body && req.body.del) { moderation.remove(id); return res.json({ ok: true }); }
+    res.json({ ok: !!moderation.setStatus(id, req.body && req.body.status) });
+  }));
+  app.post('/api/admin/ban', express.json({ limit: '10kb' }), gate(async (req, res, who) => {
+    const b = req.body || {};
+    const uid = String(b.uid || '').slice(0, 128);
+    if (!uid || /[\/\s]/.test(uid)) return res.status(400).json({ error: 'Konto-ID fehlt oder ist ungültig.' });
+    const ban = moderation.ban(uid, { days: b.days, reason: b.reason, name: b.name, by: who.email || who.name, report: b.report });
+    res.json({ ok: true, ban });
+  }));
+  app.post('/api/admin/unban', express.json({ limit: '10kb' }), gate(async (req, res) => {
+    res.json({ ok: moderation.unban(String((req.body || {}).uid || '').slice(0, 128)) });
   }));
   app.post('/api/admin/config', express.json({ limit: '10kb' }), gate(async (req, res) => {
     const c = store.get('config', 'main') || {};
