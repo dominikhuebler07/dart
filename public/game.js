@@ -150,6 +150,47 @@
     return 'previous';
   }
 
+  // Einen Pfeil in einer FRÜHEREN Aufnahme ändern (oder einen fehlenden Pfeil nachtragen: di = Anzahl Pfeile).
+  // Danach werden alle Aufnahmen dieses Spielers neu durchgerechnet (Bust, Punkte, Rest).
+  // Rückgabe: true, 'win' (dann wäre das Spiel schon früher vorbei – wird nicht übernommen) oder false.
+  function replayHistory(g, p) {
+    let rem = g.startScore;
+    for (const h of p.history) {
+      let r = rem, bust = false, won = false;
+      for (const d of h.darts) {
+        if (bust || won) { d.void = true; continue; }
+        d.void = false;
+        const n = r - d.value;
+        if (n < 0 || (g.doubleOut && n === 1) || (n === 0 && g.doubleOut && d.mult !== 2)) { bust = true; continue; }
+        r = n;
+        if (r === 0) won = true;
+      }
+      if (won) return false;
+      h.bust = bust;
+      h.scored = bust ? 0 : rem - r;
+      if (!bust) rem = r;
+    }
+    return rem;
+  }
+  function editHistory(g, pi, hi, di, d) {
+    if (!g || g.finished) return false;
+    pi = Number(pi); hi = Number(hi); di = Number(di);
+    const p = g.players[pi];
+    const h = p && p.history[hi];
+    if (!h || !Number.isInteger(di) || di < 0 || di > h.darts.length || di > 2) return false;
+    const backup = p.history.map((x) => ({ ...x, darts: x.darts.map((y) => ({ ...y })) }));
+    const oldScore = p.score;
+    if (di === h.darts.length) h.darts.push(clean(d)); else h.darts[di] = clean(d);
+    const rem = replayHistory(g, p);
+    if (rem === false) { p.history = backup; p.score = oldScore; return 'win'; }
+    if (g.current === pi) {
+      // laufende Aufnahme dieses Spielers baut auf dem neuen Rest auf
+      g.turn.startScore = rem;
+      recompute(g); // wird die laufende Aufnahme dadurch ein Checkout, gilt das auch
+    } else p.score = rem;
+    return true;
+  }
+
   function rematch(g) {
     const players = g.players.map((p) => ({ id: p.id, name: p.name, legs: p.legs + (p.id === g.winner ? 1 : 0) }));
     return create(players, { startScore: g.startScore, doubleOut: g.doubleOut, starter: (g.starter + 1) % players.length });
@@ -207,5 +248,5 @@
     return out;
   }
 
-  return { START_SCORES, create, addDart, setDart, removeDart, next, undo, correct, rematch, turnComplete, stats, checkout, clean };
+  return { START_SCORES, create, addDart, setDart, removeDart, next, undo, correct, editHistory, rematch, turnComplete, stats, checkout, clean };
 });

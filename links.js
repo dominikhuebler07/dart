@@ -12,11 +12,14 @@ function createLinks(opts = {}) {
   const links = new Map();
   const byToken = new Map();   // Geräte-Token -> Kopplung
   const ctlTokens = new Map(); // Handy-Token -> Set(Kopplungen) – ein Handy kann mehrere Geräte steuern
+  // Laptop/Fernseher zeigt EINEN Code, die Handys geben ihn ein (1. Handy = Kamera, 2. Handy = zusätzliche Kamera)
+  const hosts = new Map();      // Host-Code -> { code, ctl, ctlToken, created }
+  const hostByToken = new Map(); // Steuer-Token -> Host
 
   const send = (ws, msg) => { if (ws && ws.readyState === 1) ws.send(JSON.stringify(msg)); };
   function newCode() {
     let c;
-    do c = Array.from({ length: 5 }, () => CHARS[crypto.randomInt(CHARS.length)]).join(''); while (links.has(c));
+    do c = Array.from({ length: 5 }, () => CHARS[crypto.randomInt(CHARS.length)]).join(''); while (links.has(c) || hosts.has(c));
     return c;
   }
   const token = () => crypto.randomBytes(12).toString('hex');
@@ -63,6 +66,45 @@ function createLinks(opts = {}) {
         }
         send(ws, { t: 'linkok', ctlToken: tk, resumed: true });
         return tellCtl(ws);
+      }
+      case 'linkhost': { // Laptop/Fernseher: eigenen Kopplungs-Code holen (oder nach Neuladen den alten wieder nehmen)
+        const tk = String(m.ctlToken || '');
+        let H = tk && hostByToken.get(tk);
+        if (!H) {
+          const ctlTk = tk && ctlTokens.has(tk) ? tk : (ws.ctlToken || token());
+          H = { code: newCode(), ctl: ws, ctlToken: ctlTk, created: now() };
+          hosts.set(H.code, H); hostByToken.set(ctlTk, H);
+        }
+        H.ctl = ws; ws.ctlToken = H.ctlToken; ws.host = H;
+        // schon gekoppelte Handys wieder an diesen Laptop hängen
+        for (const K of ctlTokens.get(H.ctlToken) || []) {
+          K.ctl = ws;
+          (ws.ctlLinks || (ws.ctlLinks = new Set())).add(K);
+          send(K.device, { t: 'linked', code: K.code, role: K.role, token: K.token });
+        }
+        send(ws, { t: 'linkhostcode', code: H.code, ctlToken: H.ctlToken });
+        return tellCtl(ws);
+      }
+      case 'linkhostjoin': { // Handy gibt den Code vom Laptop/Fernseher ein
+        const H = hosts.get(String(m.code || '').toUpperCase().replace(/[^A-Z0-9]/g, ''));
+        if (!H || !H.ctl || H.ctl.readyState !== 1) return send(ws, { t: 'linkfail', msg: 'Code nicht gefunden. Steht er noch am Laptop bzw. Fernseher?' });
+        if (H.ctl === ws) return send(ws, { t: 'linkfail', msg: 'Das ist dieses Gerät selbst.' });
+        const mine = devicesOf(H.ctl).filter((L) => L.device !== ws);
+        const busy = (r) => mine.some((L) => L.role === r && L.device && L.device.readyState === 1);
+        let role = m.role === 'cam' || m.role === 'cam2' ? m.role : !busy('cam') ? 'cam' : !busy('cam2') ? 'cam2' : null;
+        if (!role) return send(ws, { t: 'linkfail', msg: 'Es sind schon zwei Handys verbunden.' });
+        if (busy(role)) return send(ws, { t: 'linkfail', msg: role === 'cam' ? 'Es ist schon ein 1. Handy verbunden – wähle „2. Handy“.' : 'Es ist schon ein 2. Handy verbunden.' });
+        // altes (getrenntes) Handy in dieser Rolle ersetzen
+        for (const L of mine) if (L.role === role) { send(L.device, { t: 'unlinked' }); remove(L); }
+        if (ws.link) remove(ws.link);
+        const L = { code: newCode(), role, device: ws, ctl: H.ctl, created: now(), token: token(), ctlToken: H.ctlToken, name: String(m.name || '').slice(0, 24) };
+        links.set(L.code, L); byToken.set(L.token, L); ws.link = L;
+        if (!ctlTokens.has(L.ctlToken)) ctlTokens.set(L.ctlToken, new Set());
+        ctlTokens.get(L.ctlToken).add(L);
+        (H.ctl.ctlLinks || (H.ctl.ctlLinks = new Set())).add(L);
+        send(ws, { t: 'linked', code: L.code, role, token: L.token, host: true });
+        send(H.ctl, { t: 'linkok', code: L.code, role, ctlToken: L.ctlToken });
+        return tellCtl(H.ctl);
       }
       case 'linkjoin': { // Haupt-Handy gibt den Code ein
         const L = links.get(String(m.code || '').toUpperCase().replace(/[^A-Z0-9]/g, ''));
@@ -112,7 +154,7 @@ function createLinks(opts = {}) {
         return;
       }
       case 'cam2ctl': { // Haupt-Handy -> 2. Kamera: Aufnahme beginnt / Pfeile ziehen / Pause
-        for (const L of devicesOf(ws, 'cam2')) send(L.device, { t: 'cam2ctl', phase: m.phase, key: m.key });
+        for (const L of devicesOf(ws, 'cam2')) send(L.device, { t: 'cam2ctl', phase: m.phase, key: m.key, frames: !!m.frames });
         return;
       }
       case 'cam2check': { // Haupt-Handy -> alle Prüf-Kameras: „schau dir den Pfeil an dieser Stelle genau an“
@@ -146,7 +188,7 @@ function createLinks(opts = {}) {
         if (!ok) return;
         const num = (v) => (Number.isFinite(v) && Math.abs(v) < 1000 ? v : undefined);
         const bdir = Array.isArray(d.bdir) && d.bdir.length === 2 && d.bdir.every(Number.isFinite) ? d.bdir : undefined;
-        send(L.ctl, { t: 'camdart', code: L.code, key: String(m.key || '').slice(0, 80), dart: { seg, mult, value: seg * mult, x: num(d.x), y: num(d.y), bdir, unsure: !!d.unsure, auto: true, cid: Number.isInteger(d.cid) ? d.cid : undefined } });
+        send(L.ctl, { t: 'camdart', code: L.code, key: String(m.key || '').slice(0, 80), dart: { seg, mult, value: seg * mult, x: num(d.x), y: num(d.y), bdir, unsure: !!d.unsure, auto: true, cid: Number.isInteger(d.cid) ? d.cid : undefined, q: Number.isFinite(d.q) && d.q > 0 && d.q < 20 ? d.q : undefined } });
         return;
       }
       case 'camfix': { // Laptop -> Kamera-Handy: ein erkannter Pfeil wurde korrigiert (Handy lernt daraus)
@@ -175,9 +217,9 @@ function createLinks(opts = {}) {
       }
       case 'camframe': { // Kamera-Handy -> Laptop: Livebild (für den Laptop selbst und für Online-Gegner)
         const L = ws.link;
-        if (!(L && L.role === 'cam' && L.ctl)) return;
+        if (!(L && (L.role === 'cam' || L.role === 'cam2') && L.ctl)) return;
         if (typeof m.img !== 'string' || m.img.length > 200e3 || !m.img.startsWith('data:image/jpeg;base64,')) return;
-        send(L.ctl, { t: 'camframe', code: L.code, img: m.img, label: typeof m.label === 'string' ? m.label.slice(0, 12) : null });
+        send(L.ctl, { t: 'camframe', code: L.code, role: L.role, img: m.img, label: typeof m.label === 'string' ? m.label.slice(0, 12) : null });
         return;
       }
       case 'cam2state': { // 2. Kamera -> Haupt-Handy: bereit / Scheibe verloren
@@ -187,7 +229,7 @@ function createLinks(opts = {}) {
       }
     }
   }
-  const TYPES = new Set(['linknew', 'linkresume', 'linkjoin', 'unlink', 'show', 'dispcmd', 'cam2ctl', 'cam2check', 'cam2dart', 'cam2state', 'camctl', 'camdart', 'camclear', 'camstate', 'camframe', 'camfix', 'camrep']);
+  const TYPES = new Set(['linknew', 'linkresume', 'linkjoin', 'linkhost', 'linkhostjoin', 'unlink', 'show', 'dispcmd', 'cam2ctl', 'cam2check', 'cam2dart', 'cam2state', 'camctl', 'camdart', 'camclear', 'camstate', 'camframe', 'camfix', 'camrep']);
 
   // Kamerabild des Haupt-Handys an seine Bildschirme
   function relay(ws, msg) {
@@ -213,6 +255,11 @@ function createLinks(opts = {}) {
 
   function sweep() {
     const t = now();
+    for (const H of [...hosts.values()]) {
+      const gone = !H.ctl || H.ctl.readyState !== 1;
+      if (gone && t - (H.goneSince || (H.goneSince = t)) > 60 * 60e3) { hosts.delete(H.code); hostByToken.delete(H.ctlToken); }
+      else if (!gone) H.goneSince = 0;
+    }
     for (const L of [...links.values()]) {
       const devGone = !L.device || L.device.readyState !== 1;
       const ctlGone = !L.ctl || L.ctl.readyState !== 1;
@@ -222,7 +269,7 @@ function createLinks(opts = {}) {
     }
   }
 
-  return { links, handle, relay, detach, sweep, TYPES };
+  return { links, hosts, handle, relay, detach, sweep, TYPES };
 }
 
 module.exports = { createLinks };

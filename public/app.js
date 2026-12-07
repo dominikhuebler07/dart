@@ -498,6 +498,7 @@
     if (!game) return;
     renderScoreboard();
     renderTurn();
+    renderHist();
     renderMini();
     syncDetector();
     announce();
@@ -552,6 +553,54 @@
 
     ['#b-manual', '#b-miss', '#b-next'].forEach((s) => ($(s).disabled = !(mine && !game.finished)));
     $('#b-undo').disabled = !canEdit();
+  }
+
+  // ---------- Frühere Aufnahmen: ansehen und ändern ----------
+  function canEditHist(pi) {
+    if (!game || game.finished) return false;
+    const p = game.players[pi];
+    if (!p) return false;
+    if (mode === 'online') return !!room && (p.id === myId || (room.kind === 'friends' && room.hostId === myId));
+    return !(game.bots && game.bots[p.id]); // gegen den Bot: nur die eigenen Pfeile
+  }
+  const histChip = (d, attrs, edit) => `<button type="button" class="hchip ${edit ? 'edit' : ''} ${d && d.void ? 'void' : ''}" ${attrs} ${edit ? '' : 'disabled'}>${d ? B.label(d) : '+'}</button>`;
+  function renderHist() {
+    const n = game.players.length;
+    const total = game.players.reduce((a, p) => a + p.history.length, 0);
+    const box = $('#g-hist');
+    box.classList.toggle('hidden', !total);
+    if (!total) { $('#g-hist-list').innerHTML = ''; return; }
+    // Aufnahmen in Spielreihenfolge (Startspieler zuerst), neueste oben
+    const order = [];
+    for (let t = 0; order.length < total && t < total * 2 + n; t++) {
+      const pi = (game.starter + t) % n, hi = Math.floor(t / n);
+      if (game.players[pi].history[hi]) order.push([pi, hi]);
+    }
+    $('#g-hist-list').innerHTML = order.reverse().slice(0, 40).map(([pi, hi]) => {
+      const p = game.players[pi], h = p.history[hi], ed = canEditHist(pi);
+      const chips = h.darts.map((d, di) => histChip(d, `data-pi="${pi}" data-hi="${hi}" data-di="${di}"`, ed));
+      if (ed && h.darts.length < 3 && !h.bust) chips.push(`<button type="button" class="hchip edit add" data-pi="${pi}" data-hi="${hi}" data-di="${h.darts.length}" title="Fehlenden Pfeil nachtragen">+</button>`);
+      return `<div class="hrow"><span class="hname">${esc(p.name)}</span><span class="hchips">${chips.join('')}</span><span class="hsc ${h.bust ? 'bust' : ''}">${h.bust ? 'Bust' : h.scored}</span></div>`;
+    }).join('');
+  }
+  $('#g-hist-list').addEventListener('click', (e) => {
+    const b = e.target.closest('.hchip[data-pi]');
+    if (!b || b.disabled) return;
+    const pi = Number(b.dataset.pi);
+    if (!canEditHist(pi)) return;
+    openInput({ pi, hi: Number(b.dataset.hi), di: Number(b.dataset.di) });
+  });
+  function fixHistory(ref, d) {
+    const p = game && game.players[ref.pi], h = p && p.history[ref.hi];
+    if (!h) return;
+    const old = h.darts[ref.di];
+    if (old && old.auto && (old.seg !== d.seg || old.mult !== d.mult)) learnCorrection(old, d);
+    if (mode === 'online') { send({ t: 'fixhist', pi: ref.pi, hi: ref.hi, di: ref.di, dart: d }); return; }
+    const r = Game.editHistory(game, ref.pi, ref.hi, ref.di, d);
+    if (r === 'win') { toast('Damit wäre das Spiel schon früher entschieden – das geht so nicht.', 4500); return; }
+    if (!r) return;
+    localChanged();
+    toast(`${old ? 'Geändert' : 'Nachgetragen'}: ${B.label(d)} – ${p.name} hat jetzt ${p.score} Rest`);
   }
 
   let miniReady = false;
@@ -873,13 +922,18 @@
   function openInput(index) {
     inIndex = index;
     setMult(1);
-    $('#in-title').textContent = index == null ? 'Wurf eingeben' : `Pfeil ${index + 1} korrigieren`;
-    $('#in-delete').classList.toggle('hidden', index == null);
+    const old = index && typeof index === 'object';
+    $('#in-title').textContent = index == null ? 'Wurf eingeben' : old ? (index.lr != null ? `Aufnahme ${index.lr + 1}, Pfeil ${index.i + 1} ändern` : `${game.players[index.pi].name}: Pfeil ${index.di + 1} ändern`) : `Pfeil ${index + 1} korrigieren`;
+    $('#in-delete').classList.toggle('hidden', index == null || old);
     $('#dlg-input').showModal();
   }
   function commitInput(d) {
     $('#dlg-input').close();
     if (mode === 'test') { testHits.push(d); renderTestHits(); speak(say(d)); return; }
+    if (inIndex && typeof inIndex === 'object') {
+      if (inIndex.lr != null) { if (lsess) fixLearnRound(inIndex, d); } else fixHistory(inIndex, d);
+      return;
+    }
     if (mode === 'learn') {
       if (inIndex == null) { learnDart(d); detector.rebaseline(); }
       else { const old = lsess.cur[inIndex]; if (old && old.auto) learnCorrection(old, d); Learn.setDart(lsess, inIndex, d); renderLearnPlay(); }
@@ -1113,7 +1167,7 @@
     if (s != null) lastStatusText = s;
     const rc = window.DS.remoteCam;
     if (rc && rc.active() && !stream && mode !== 'rcam' && mode !== 'cam2') {
-      $('#cam-status').textContent = '📱 Kamera-Handy: ' + (rc.text || 'verbunden') + (s && /Bot|dran|Pausiert/.test(s) ? ' · ' + s : '');
+      $('#cam-status').textContent = '📱 Handy: ' + (rc.text || 'verbunden') + (s && /Bot|dran|Pausiert/.test(s) ? ' · ' + s : '');
       $('#cam-dot').className = 'dot ' + (rc.ready ? (detector.phase === 'throw' ? 'live' : 'wait') : 'lost');
       return;
     }
@@ -1164,6 +1218,8 @@
     enableMotion();
     await applyZoom(zoom, false, true);
     detector.start(video);
+    resUpgraded = false;
+    setTimeout(() => upgradeResolution(), 3000);
     requestWakeLock();
     layoutKey = '';
     invalidate();
@@ -1257,6 +1313,31 @@
   const zoom = Object.assign({ z: 1, cx: 0.5, cy: 0.5 }, LS.get('ds.zoom', {}));
   let hwCaps = null, hwActual = 1, zoomChain = Promise.resolve();
   const track = () => stream && stream.getVideoTracks()[0];
+  // Ist die Scheibe klein im Bild (Handy weit weg, digital gezoomt), hat der Ausschnitt zu wenige Pixel: dann fragt
+  // DartScan die Kamera nach einer höheren Auflösung (bis 4K). Ein Pixel entspricht so wieder unter 1 mm auf der Scheibe.
+  let resUpgraded = false;
+  async function upgradeResolution() {
+    const t = track();
+    if (!t || resUpgraded || !t.getCapabilities || !t.getSettings || !video.videoWidth) return;
+    const crop = Math.min(video.videoWidth, video.videoHeight) * Math.min(detector.view.w, detector.view.h);
+    if (crop >= 640) return; // genug Pixel
+    try {
+      const caps = t.getCapabilities(), st = t.getSettings();
+      if (!caps.width || !caps.height || !st.width || !st.height) return;
+      const f = Math.min(720 / crop, 2.2);
+      const tw = Math.min(caps.width.max || 0, 3840, Math.round(st.width * f));
+      const th = Math.min(caps.height.max || 0, 2160, Math.round(st.height * f));
+      if (tw < st.width * 1.2 || th < st.height * 1.2) return;
+      resUpgraded = true;
+      await t.applyConstraints({ width: { ideal: tw }, height: { ideal: th } });
+      await sleep(600);
+      detector.setView(detector.view, detector.hz); // neues Bildformat: Referenz neu aufnehmen
+      const s2 = t.getSettings();
+      console.log('Kameraauflösung erhöht:', st.width + '×' + st.height, '→', s2.width + '×' + s2.height);
+      setTimeout(() => showQuality(false), 800);
+    } catch (e) { console.warn('Höhere Auflösung nicht möglich', e && e.message); }
+  }
+  window.DS.upgradeResolution = upgradeResolution;
   const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
   const zMax = () => (hwCaps ? Math.min(12, Math.max(5, hwCaps.max * 2)) : 5);
 
@@ -1302,6 +1383,7 @@
       invalidate();
       updateZoomUI();
       setTimeout(() => showQuality(false), 400);
+      setTimeout(() => upgradeResolution(), 1500);
     });
     return zoomChain;
   }
@@ -1890,6 +1972,7 @@
     $('#lp-metric').textContent = st.metric;
     $('#lp-need').textContent = st.need;
     $('#lp-darts').innerHTML = [0, 1, 2].map((i) => chipHTML(lsess.cur[i], i, true)).join('');
+    renderLearnHist();
     $('#lp-next').disabled = !lsess.cur.length || st.finished;
     $('#lp-undo').disabled = !lsess.cur.length && !lsess.rounds.length;
     $('#lp-miss').disabled = st.curDone || st.finished;
@@ -1898,6 +1981,27 @@
     saveLearnRun();
     hooks.learn.forEach((fn) => { try { fn(lsess); } catch (e) { console.error(e); } });
     if (st.finished) setTimeout(learnFinished, 700);
+  }
+
+  function renderLearnHist() {
+    const R = lsess.rounds, ed = !lsess.st.finished;
+    $('#lp-hist').classList.toggle('hidden', !R.length);
+    $('#lp-hist-list').innerHTML = R.map((r, ri) => {
+      const chips = r.map((d, i) => histChip(d, `data-lr="${ri}" data-i="${i}"`, ed));
+      if (ed && r.length < 3) chips.push(`<button type="button" class="hchip edit add" data-lr="${ri}" data-i="${r.length}" title="Fehlenden Pfeil nachtragen">+</button>`);
+      return { ri, html: `<div class="hrow"><span class="hname">Aufnahme ${ri + 1}</span><span class="hchips">${chips.join('')}</span><span class="hsc">${r.reduce((a, d) => a + d.value, 0)}</span></div>` };
+    }).reverse().slice(0, 40).map((x) => x.html).join('');
+  }
+  $('#lp-hist-list').addEventListener('click', (e) => {
+    const b = e.target.closest('.hchip[data-lr]');
+    if (!b || b.disabled || !lsess || lsess.st.finished) return;
+    openInput({ lr: Number(b.dataset.lr), i: Number(b.dataset.i) });
+  });
+  function fixLearnRound(ref, d) {
+    const r = lsess.rounds[ref.lr];
+    const old = r && r[ref.i];
+    if (old && old.auto && (old.seg !== d.seg || old.mult !== d.mult)) learnCorrection(old, d);
+    if (Learn.setRoundDart(lsess, ref.lr, ref.i, d)) { renderLearnPlay(); toast((old ? 'Geändert: ' : 'Nachgetragen: ') + B.label(d)); }
   }
 
   function learnDart(d) {

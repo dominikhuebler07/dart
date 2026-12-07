@@ -39,6 +39,18 @@ Dazu Statistik (Heatmap, Felder, Average, Doppelquote …), Konten per Google od
 | `firestore.rules` | Sicherheitsregeln für die Datenbank (in Firebase einfügen) |
 | `test/` | `npm test`: Regeln, Erkennung, Pfeile ziehen, Online, Turniere, Kopplung, 2 Kameras, Anmeldung, Lernpfad, Sprachbefehle |
 
+## Neu in Version 2.8 – Einfach koppeln, frühere Aufnahmen ändern
+
+- **Geräte koppeln ganz einfach**: vier Auswahlen – „Laptop / Computer“, „Fernseher“, „1. Handy als Kamera“, „2. Handy als Kamera“. Laptop bzw. Fernseher zeigen einen Code + QR-Code, die Handys geben ihn ein (oder scannen den QR-Code, dann wird automatisch 1. bzw. 2. Handy gewählt). Am Fernseher gehen jetzt **alle Funktionen** wie am Laptop (größere Schrift).
+- **Kamera erst nach der Kopplung**: Das Handy schaltet die Kamera erst ein, wenn die Kopplung geklappt hat – und wieder aus, wenn getrennt wird.
+- **Beide Handys am Laptop/Fernseher**: Liste mit 1. und 2. Handy (verbunden / Scheibe erkannt) und die Livebilder beider Handys nebeneinander. Die Pfeile vom 1. Handy werden mit dem Blick des 2. Handys verrechnet (nie doppelt gezählt).
+- Neu laden am Laptop/Fernseher oder Handy: gleicher Code, die Verbindung kommt von selbst wieder.
+- **Frühere Aufnahmen ändern**: Unter „Frühere Aufnahmen“ jeden älteren Pfeil antippen und ändern oder mit „+“ einen vergessenen Pfeil nachtragen – Rest, Bust und Statistik werden neu berechnet. Normal, gegen den Bot (eigene Pfeile), online (eigene Pfeile, bei Freunden der Host alle; der Server prüft das) und im Lernpfad. Würde eine Änderung das Spiel schon früher beenden, wird sie abgelehnt.
+
+## Neu in Version 2.7.2 – Mehr Pixel auf der Scheibe
+
+- Ist die Scheibe klein im Kamerabild (Handy weit weg, stark gezoomt), fragt DartScan die Kamera automatisch nach einer höheren Auflösung (bis 4K), damit ein Pixel wieder unter ca. 1 mm auf der Scheibe entspricht. Auswertung von Erkennungsprotokollen: Fehler lagen fast nur 1–4 mm neben einer Feldgrenze bei ca. 1,3 mm pro Pixel.
+
 ## Neu in Version 2.7.1 – Erkennung nachschärfen
 
 - **Fein-Drehung lernen**: Werden Pfeile genau an einer Segmentgrenze mehrmals dem Nachbarfeld zugeordnet (z. B. 17 statt 3, 19 statt 7) und korrigiert, dreht DartScan das Raster nach 3 gleichartigen Korrekturen minimal nach (höchstens ±3°). Wird zurückgesetzt, wenn das Handy anders steht.

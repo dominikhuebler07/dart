@@ -292,7 +292,7 @@
     constructor(cb = {}) {
       this.cb = cb;
       this.procW = 1280;       // höchste Auswerte-Breite (wird an Kamera und Handy-Leistung angepasst)
-      this.minProcW = 720;
+      this.minProcW = 640;  // langsames Handy: nicht gröber als das
       this.threshold = 28;     // Helligkeitsunterschied pro Pixel
       this.tipMode = 'auto';   // auto | lowest | highest
       this.autoMiss = false;   // Pfeile außerhalb der Scheibe automatisch als "Miss" zählen

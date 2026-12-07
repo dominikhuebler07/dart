@@ -134,6 +134,7 @@
     const o = { seg, mult, value: seg * mult };
     if (d && Number.isFinite(d.x) && Number.isFinite(d.y)) { o.x = d.x; o.y = d.y; }
     if (d && d.auto) o.auto = true;
+    if (d && d.rcam) o.rcam = true; // vom Kamera-Handy (Laptop-Modus)
     if (d && Array.isArray(d.bdir)) o.bdir = d.bdir;
     if (d && Number.isInteger(d.cid)) o.cid = d.cid;
     return o;
@@ -339,6 +340,14 @@
     replay(s);
     return true;
   }
+  // Pfeil in einer früheren Aufnahme ändern (i = Anzahl Pfeile: fehlenden Pfeil nachtragen)
+  function setRoundDart(s, ri, i, d) {
+    const r = s.rounds[ri];
+    if (!r || s.st.finished || !(i >= 0 && i <= r.length && i < 3)) return false;
+    if (i === r.length) r.push(clean(d)); else r[i] = clean(d);
+    replay(s);
+    return true;
+  }
   function undo(s) {
     if (s.cur.length) s.cur.pop();
     else if (s.rounds.length) { s.cur = s.rounds.pop(); s.cur.pop(); }
@@ -411,5 +420,5 @@
   function nextOpen(progress) { return LESSONS.find((l) => unlocked(progress, l.id) && !(progress[l.id] && progress[l.id].stars > 0)) || null; }
   function totalStars(progress) { return LESSONS.reduce((a, l) => a + ((progress[l.id] && progress[l.id].stars) || 0), 0); }
 
-  return { STAGES, LESSONS, byId, create, replay, addDart, setDart, undo, next, resultText, unlocked, record, level, totalStars, targetLabel, label: lbl, mergeProgress, nextOpen };
+  return { STAGES, LESSONS, byId, create, replay, addDart, setDart, setRoundDart, undo, next, resultText, unlocked, record, level, totalStars, targetLabel, label: lbl, mergeProgress, nextOpen };
 });

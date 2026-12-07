@@ -187,4 +187,45 @@ const sock = (n, uid) => ({ n, readyState: 1, meta: {}, msgs: [], user: { uid: u
   L.handle(phone2, { t: 'linkjoin', code: 'ZZZZZ' });
   assert(/nicht gefunden/.test(phone2.last('error').msg), 'falscher Code');
 }
+// ---------- Neu: Laptop/Fernseher zeigt den Code, die Handys geben ihn ein ----------
+{
+  const L = createLinks({ now: () => clock });
+  const lap = sock('Laptop'), h1 = sock('H1'), h2 = sock('H2'), h3 = sock('H3');
+  L.handle(lap, { t: 'linkhost' });
+  const hc = lap.last('linkhostcode');
+  assert(hc && /^[A-Z2-9]{5}$/.test(hc.code) && hc.ctlToken, 'Laptop bekommt einen Code');
+  L.handle(h1, { t: 'linkhostjoin', code: hc.code.toLowerCase(), role: 'cam' });
+  assert(h1.last('linked').role === 'cam' && lap.last('linkok').role === 'cam', '1. Handy gekoppelt');
+  assert(!h1.last('linkcode'), 'Handy braucht keinen eigenen Code');
+  L.handle(h2, { t: 'linkhostjoin', code: hc.code, role: 'cam' });
+  assert(/1\. Handy/.test(h2.last('linkfail').msg), 'zweimal „1. Handy“ geht nicht');
+  L.handle(h2, { t: 'linkhostjoin', code: hc.code, role: 'auto' });
+  assert(h2.last('linked').role === 'cam2', 'QR-Code: zweites Handy wird automatisch das 2. Handy');
+  L.handle(h3, { t: 'linkhostjoin', code: hc.code, role: 'auto' });
+  assert(/zwei Handys/.test(h3.last('linkfail').msg), 'mehr als zwei Handys geht nicht');
+  assert(lap.last('links').devices.length === 2, 'Laptop sieht beide Handys');
+  // Livebilder beider Handys kommen am Laptop an
+  L.handle(h2, { t: 'camframe', img: 'data:image/jpeg;base64,AAA' });
+  assert(lap.last('camframe').role === 'cam2', 'Bild vom 2. Handy am Laptop');
+  L.handle(h1, { t: 'camframe', img: 'data:image/jpeg;base64,BBB' });
+  assert(lap.last('camframe').role === 'cam', 'Bild vom 1. Handy am Laptop');
+  // Pfeil vom 1. Handy mit Bildqualität; Steuerung an beide
+  L.handle(h1, { t: 'camdart', key: 'k', dart: { seg: 20, mult: 3, x: 1, y: -100, q: 0.9 } });
+  assert(lap.last('camdart').dart.q === 0.9, 'Pfeil vom 1. Handy');
+  L.handle(lap, { t: 'cam2ctl', phase: 'throw', key: 'k', frames: true });
+  assert(h2.last('cam2ctl').frames === true && !h1.last('cam2ctl'), '2. Handy bekommt Wurf-Phase');
+  // Laptop lädt neu: gleicher Code, Handys hängen sich wieder an
+  lap.readyState = 3; L.detach(lap);
+  const lap2 = sock('Laptop2');
+  h1.msgs = [];
+  L.handle(lap2, { t: 'linkhost', ctlToken: hc.ctlToken });
+  assert(lap2.last('linkhostcode').code === hc.code && h1.last('linked') && lap2.last('links').devices.length === 2, 'Laptop neu geladen');
+  // Handy fällt weg und wird durch ein neues ersetzt
+  h1.readyState = 3; L.detach(h1);
+  const h4 = sock('H4');
+  L.handle(h4, { t: 'linkhostjoin', code: hc.code, role: 'cam' });
+  assert(h4.last('linked').role === 'cam' && lap2.last('links').devices.filter((d) => d.role === 'cam').length === 1, 'getrenntes Handy wird ersetzt');
+  L.handle(h3, { t: 'linkhostjoin', code: 'ZZZZZ' });
+  assert(/nicht gefunden/.test(h3.last('linkfail').msg), 'falscher Code am Handy');
+}
 console.log('Turnier-/Online-/Kopplungs-Tests ok');

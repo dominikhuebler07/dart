@@ -62,3 +62,45 @@ assert(r.commands[0].dart.mult === 3 && r.commands[0].index == null, 'letzter Pf
 r = w('hey dartscan'); assert(r.wake && !r.commands.length, 'nur Aktivierung');
 for (const t of ['Triple 20', 'Hundertachtzig', 'Rest 40', 'das ist ein guter Wurf', 'Daten sammeln']) assert(!w(t).wake, 'kein Fehlalarm: ' + t);
 console.log('Hey-DartScan-Tests ok');
+
+// ---------- Frühere Aufnahmen ändern (X01 und Lernpfad) ----------
+{
+  const Game = require('../public/game.js');
+  const g = Game.create([{ id: 'a', name: 'A' }, { id: 'b', name: 'B' }], { startScore: 301 });
+  const T20 = { seg: 20, mult: 3 }, S20 = { seg: 20, mult: 1 }, S1 = { seg: 1, mult: 1 };
+  const turn = (ds) => { for (const d of ds) Game.addDart(g, d); Game.next(g); };
+  turn([T20, T20, T20]); // A 121
+  turn([S20, S20, S20]); // B 241
+  turn([S20, S1]);       // A 100 (nur 2 Pfeile)
+  assert(g.players[0].score === 100 && g.current === 1, 'Ausgangslage');
+  assert(Game.editHistory(g, 0, 0, 2, S20) === true && g.players[0].score === 140 && g.players[0].history[0].scored === 140, 'Pfeil in alter Aufnahme geändert – Rest neu');
+  assert(Game.editHistory(g, 0, 1, 2, S20) === true && g.players[0].history[1].darts.length === 3 && g.players[0].score === 120, 'fehlenden Pfeil nachgetragen');
+  // B ist dran mit laufender Aufnahme: alte Aufnahme ändern -> laufende baut auf neuem Rest auf
+  Game.addDart(g, T20);
+  assert(Game.editHistory(g, 1, 0, 0, T20) === true && g.turn.startScore === 201 && g.players[1].score === 141, 'laufende Aufnahme rechnet mit');
+  // Änderung, die zu Bust führt
+  const g2 = Game.create([{ id: 'a', name: 'A' }], { startScore: 301 });
+  for (const ds of [[T20, T20, T20], [T20, T20, T20]]) { for (const d of ds) Game.addDart(g2, d); Game.next(g2); }
+  Game.addDart(g2, S1);
+  const before = JSON.stringify(g2.players[0].history);
+  // 301 - 180 - 180 wäre < 0 → zweite Aufnahme ist Bust; erste ändern auf weniger ist ok
+  assert(g2.players[0].history[1].bust === true, 'zweite Aufnahme war Bust');
+  Game.editHistory(g2, 0, 0, 0, S1);
+  assert(Game.editHistory(g2, 0, 0, 1, S1) === true && g2.players[0].history[0].scored === 62 && g2.players[0].history[1].bust === false && g2.players[0].history[1].scored === 120, 'Bust wird durch Änderung aufgehoben');
+  assert(g2.players[0].score === 118 && g2.turn.startScore === 119, 'laufende Aufnahme (1 Pfeil) rechnet mit');
+  // Änderung, die ein früheres Ende bedeuten würde -> abgelehnt, nichts verändert
+  const g3 = Game.create([{ id: 'a', name: 'A' }, { id: 'b', name: 'B' }], { startScore: 301 });
+  for (const ds of [[T20, T20, T20], [S1], [T20, { seg: 19, mult: 3 }, { seg: 2, mult: 1 }], [S1]]) { for (const d of ds) Game.addDart(g3, d); Game.next(g3); }
+  const snap = JSON.stringify(g3);
+  assert(Game.editHistory(g3, 0, 1, 2, { seg: 2, mult: 2 }) === 'win' && JSON.stringify(g3) === snap, 'früheres Spielende wird abgelehnt');
+  assert(Game.editHistory(g3, 0, 9, 0, S1) === false && Game.editHistory(g3, 0, 0, 3, S1) === false, 'ungültige Stelle');
+  void before;
+  // Lernpfad
+  const s = L.create(L.LESSONS[0].id);
+  for (const d of [S20, S20, S20]) L.addDart(s, d);
+  L.next(s);
+  const v0 = s.st.darts;
+  assert(L.setRoundDart(s, 0, 1, S1) && s.rounds[0][1].seg === 1 && s.st.darts === v0, 'Lernpfad: alte Aufnahme geändert');
+  assert(!L.setRoundDart(s, 5, 0, S1), 'Lernpfad: ungültig');
+}
+console.log('Ändern-früherer-Aufnahmen-Tests ok');

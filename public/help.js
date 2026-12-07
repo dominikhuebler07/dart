@@ -25,7 +25,7 @@
         <li><b>Lernpfad</b>: Training vom Anfänger zum Profi.</li>
         <li><b>Turniere</b>: K.-o.-Turniere mit Spielern aus aller Welt.</li>
         <li><b>Kamera</b>: Kamera einrichten, kalibrieren und Treffer testen.</li>
-        <li><b>Geräte koppeln</b>: am Laptop spielen (Handy als Kamera), Fernseher als Bildschirm oder ein 2. Handy als zusätzliche Kamera.</li>
+        <li><b>Geräte koppeln</b>: am Laptop oder Fernseher spielen, ein oder zwei Handys sind die Kamera.</li>
       </ul>`],
     ['Home-Taste (oben in der Mitte)', `
       <p>Die <b>Home-Taste</b> bringt dich von überall zur Startseite. Ein lokales Spiel und eine laufende Lektion werden dabei <b>gespeichert</b> – auf der Startseite geht es mit <b>Weiterspielen</b> bzw. <b>Lektion fortsetzen</b> genau dort weiter. Nur ein laufendes Online-Spiel fragt vorher nach, weil Verlassen dort als Aufgabe zählt.</p>`],
@@ -41,6 +41,7 @@
       <ul>
         <li>Oben der <b>Punktestand</b> aller Spieler, darunter der <b>Ø</b> (Durchschnitt pro 3 Pfeile). Wer dran ist, ist hervorgehoben.</li>
         <li>Die drei Felder zeigen die Pfeile der aktuellen Aufnahme. <b>Antippen</b> = korrigieren.</li>
+        <li><b>Frühere Aufnahmen</b> (unter den Feldern aufklappen): Jeden älteren Pfeil kannst du antippen und ändern – oder mit „+“ einen vergessenen Pfeil nachtragen. Der Rest wird automatisch neu berechnet. Geht im normalen Spiel, gegen den Bot (deine Pfeile), online (deine Pfeile; bei Freunden darf der Host alle) und im Lernpfad.</li>
         <li><b>Eingeben</b>: Pfeil von Hand eintragen (erst Single/Double/Triple, dann die Zahl; Bull, 25 und Miss extra).</li>
         <li><b>Miss</b>: Fehlwurf eintragen. <b>Zurück</b>: letzten Pfeil zurücknehmen. <b>Weiter</b>: Aufnahme beenden, nächster Spieler.</li>
         <li><b>Automatisch weiter</b>: Sobald du die Pfeile aus der Scheibe ziehst, ist der nächste dran (abschaltbar in den Einstellungen).</li>
@@ -103,21 +104,16 @@
         <li><b>Turniere</b>: anmelden, warten bis es voll ist, dann K.-o.-Runden. Der <b>Turnierbaum</b> zeigt, gegen wen du als Nächstes spielst.</li>
         <li>Für Online, Turniere und den Lernpfad brauchst du ein <b>Konto</b> (Profil → Anmelden).</li>
       </ul>`],
-    ['Geräte koppeln (Laptop / Fernseher / 2. Kamera)', `
-      <p><b>Am Laptop spielen (empfohlen):</b></p>
-      <ul>
-        <li>Am Handy: <b>Geräte koppeln → „Dieses Handy ist die Kamera für den Laptop“</b>. Das Handy zeigt einen Code.</li>
-        <li>Am Laptop: <b>dart-scan.com</b> öffnen (gern mit deinem Konto anmelden) → <b>Geräte koppeln</b> → Code eingeben.</li>
-        <li>Jetzt spielst du ganz normal am Laptop – <b>mit allen Funktionen</b>: online, Turniere, Bot, Club, Lernpfad, Statistik. Das Handy steht an der Scheibe, erkennt die Pfeile und schickt sie an den Laptop. Online sieht dein Gegner das Bild vom Handy.</li>
-      </ul>
-      <p><b>Fernseher nur als Anzeige:</b></p>
-      <ul>
-        <li>Am Fernseher <b>dart-scan.com</b> öffnen und „Dieses Gerät ist nur der Bildschirm“ wählen – es erscheinen ein Code und ein QR-Code.</li>
-        <li>Am Handy <b>Geräte koppeln</b> (oder im Spiel das Bildschirm-Symbol) und den Code eingeben bzw. den QR-Code scannen.</li>
-        <li>Der Bildschirm zeigt Punktestand, Kamerabild, Finish-Weg und letzte Aufnahmen groß an – und du kannst dort <b>alles steuern</b>: Pfeile korrigieren und eintragen, Weiter/Zurück/Miss, <b>Revanche</b>, <b>neues Spiel</b> mit Modus, <b>Weiterspielen</b>, <b>Lektionen</b> und die <b>Statistik</b>.</li>
-        <li><b>Ton an</b> am Bildschirm: Die Ansage kommt dann aus den Laptop-Lautsprechern.</li>
-        <li><b>Prüf-Kamera</b> (2., 3. … Handy): Gezählt wird nur am Haupt-Handy. Bei jedem Pfeil schickt es die Stelle an die Prüf-Kameras, die sich genau diesen Punkt in voller Auflösung ansehen. Passt ihr Blick, werden die Messungen verrechnet (genauer, vor allem knapp an den Drähten); passt er nicht, wird er ignoriert. Ein Pfeil wird so nie doppelt gezählt. Sieht die Prüf-Kamera erst etwas später ein anderes Feld, korrigiert DartScan den Pfeil von selbst („Korrektur …“).</li>
-      </ul>`],
+    ['Geräte koppeln (Laptop / Fernseher + Handys)', `
+      <p>Gespielt wird am <b>Laptop/Computer</b> oder am <b>Fernseher</b> – mit allen Funktionen (online, Turniere, Bot, Club, Lernpfad, Statistik). Die Handys stehen an der Scheibe und zählen die Pfeile.</p>
+      <ol>
+        <li>Am Laptop bzw. Fernseher <b>dart-scan.com</b> öffnen → <b>Geräte koppeln</b> → „<b>Laptop / Computer</b>“ bzw. „<b>Fernseher</b>“. Es erscheinen ein Code und ein QR-Code.</li>
+        <li>Am Handy <b>dart-scan.com</b> öffnen → <b>Geräte koppeln</b> → „<b>1. Handy als Kamera</b>“ → Code eingeben (oder einfach den QR-Code mit der Handykamera scannen).</li>
+        <li>Erst wenn die Kopplung geklappt hat, schaltet sich die Kamera am Handy ein. Handy vor die Scheibe stellen – fertig.</li>
+        <li>Freiwillig: ein <b>2. Handy</b> von der anderen Seite („<b>2. Handy als Kamera</b>“, gleicher Code). Es schaut sich jeden Pfeil zusätzlich an – das macht die Erkennung knapp an den Drähten noch genauer. Gezählt wird trotzdem nie doppelt.</li>
+      </ol>
+      <p>Am Laptop/Fernseher siehst du die Bilder <b>beider Handys</b> und ob sie die Scheibe erkannt haben. Mit dem Symbol oben im Spiel kannst du den Code jederzeit wieder anzeigen.</p>
+      `],
     ['Statistik & Rangliste', `
       <ul>
         <li><b>Statistik</b>: 3-Dart-Average, First 9, Doppelquote, 180er, höchstes Finish, Siege, Heatmap (wohin du triffst), Ringe, Zahlen und Verlauf.</li>
@@ -208,7 +204,7 @@
     { el: '#b-next', t: 'Nächster Spieler', x: 'Mit <b>Weiter</b> ist der nächste Spieler dran. Mit Kamera passiert das automatisch, sobald du die Pfeile aus der Scheibe ziehst.', task: 'Tipp auf <b>Weiter</b>.', start: (s) => { s.id = G() ? G().turnId : 0; }, done: (s) => G() && G().turnId !== s.id },
     { el: '#screen-game [data-voice]', t: 'Ansage', x: 'DartScan sagt jeden Wurf an – „Triple 20“, „Hundertachtzig!“, „Rest 40“. Deine Wahl wird gemerkt.', task: 'Tipp auf den <b>Lautsprecher</b>, damit die Ansage an ist.', done: () => window.Speech && window.Speech.enabled, skipIf: () => window.Speech && window.Speech.enabled },
     { el: '#b-mic', t: 'Sprachbefehle', x: 'Mit dem Mikrofon steuerst du DartScan per Stimme: <b>„Hey DartScan, weiter“</b>, <b>„Hey DartScan, korrigiere 4 auf 18“</b> oder <b>„der zweite war Doppel 16“</b>. Alle Befehle stehen in der Spielerklärung.' },
-    { el: '#b-link', t: 'Geräte koppeln', x: 'Hier koppelst du Geräte: am Laptop spielen und das Handy ist nur die Kamera, ein Fernseher als großer Bildschirm oder ein zweites Handy als zusätzliche Kamera.' },
+    { el: '#b-link', t: 'Geräte koppeln', x: 'Hier zeigst du den Code für deine Handys an: am Laptop oder Fernseher spielen, ein oder zwei Handys sind die Kamera.' },
     { el: '#btn-homec', t: 'Die Home-Taste', x: 'Oben in der Mitte: Von überall zurück zur Startseite. Das Spiel wird dabei gespeichert.', task: 'Tipp auf <b>Home</b>.', done: () => onScreen('home') },
     { el: '#go-resume', t: 'Weiterspielen', x: 'Hier geht es mit dem gespeicherten Spiel genau dort weiter, wo du aufgehört hast.' },
     { el: '#go-bot', t: 'Gegen den Bot', x: 'Kein Gegner da? Spiel gegen den Bot – von Anfänger bis Weltklasse. Er wirft wie ein echter Spieler.' },

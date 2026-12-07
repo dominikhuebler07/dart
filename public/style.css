@@ -876,5 +876,31 @@ dialog.help-dlg { width: min(620px, calc(100vw - 20px)); max-height: calc(100dvh
 .report-btn:active { transform: scale(0.97); }
 
 /* Laptop mit Kamera-Handy: Bild vom Handy statt eigener Kamera */
-.rcam-view { display: block; width: 100%; height: auto; max-height: 52vh; min-height: 160px; background: #000; object-fit: contain; }
+.rcam-views { display: flex; gap: 6px; background: #000; }
+.rcam-view { display: block; flex: 1 1 0; min-width: 0; width: 100%; height: auto; max-height: 52vh; min-height: 160px; background: #000; object-fit: contain; }
+.dv-four { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+.dv-qr { display: flex; justify-content: center; margin: 10px auto; }
+.dv-qr svg { width: 180px; height: 180px; background: #fff; padding: 8px; border-radius: 8px; }
+#lk-host .lobby-code { margin: 6px 0; }
+#lk-host .dv-qr svg { width: 140px; height: 140px; }
+body.tv { font-size: 125%; }
 .cam-panel.remote #cam-canvas, .cam-panel.remote #cam-off, .cam-panel.remote #zoom-row, .cam-panel.remote #cam-tools, .cam-panel.remote #calib-tools, .cam-panel.remote #cam-hint { display: none !important; }
+
+/* Frühere Aufnahmen (ändern) */
+.hist { margin: 10px 0 4px; background: var(--surface); border: 1px solid var(--line); border-radius: 12px; padding: 4px 10px; }
+.hist > summary { cursor: pointer; padding: 6px 0; font-weight: 700; list-style: none; }
+.hist > summary::-webkit-details-marker { display: none; }
+.hist > summary::before { content: '▸ '; }
+.hist[open] > summary::before { content: '▾ '; }
+.hist-list { display: flex; flex-direction: column; gap: 4px; padding: 4px 0 8px; max-height: 320px; overflow-y: auto; }
+.hrow { display: grid; grid-template-columns: minmax(60px, 1fr) auto 64px; align-items: center; gap: 8px; font-size: 14px; }
+.hrow .hname { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.hrow .hchips { display: flex; gap: 4px; }
+.hchip { min-width: 46px; padding: 6px 4px; border-radius: 8px; border: 1px solid var(--line); background: transparent; color: inherit; font: inherit; font-weight: 700; text-align: center; }
+.hchip.edit { cursor: pointer; border-color: var(--brass); }
+.hchip.add { opacity: .7; border-style: dashed; }
+.hchip.void { text-decoration: line-through; opacity: .5; }
+.hchip:disabled { cursor: default; }
+.hrow .hsc { text-align: right; font-variant-numeric: tabular-nums; }
+.hrow .hsc.bust { color: var(--red); }
+#screen-devices .tile.sel { border-color: var(--brass); box-shadow: 0 0 0 1px var(--brass) inset; }

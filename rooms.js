@@ -603,7 +603,7 @@ function createRooms(opts = {}) {
 
     if (!room) return err('Nicht verbunden.');
     // gegen Fremde ist ein entschiedenes Spiel endgültig (Trophäen sind vergeben)
-    if (room.kind === 'quick' && g && g.finished && ['dart', 'set', 'remove', 'next', 'undo', 'correct'].includes(m.t)) return err('Das Spiel ist entschieden.');
+    if (room.kind === 'quick' && g && g.finished && ['dart', 'set', 'remove', 'next', 'undo', 'correct', 'fixhist'].includes(m.t)) return err('Das Spiel ist entschieden.');
 
     switch (m.t) {
       case 'report':
@@ -636,6 +636,17 @@ function createRooms(opts = {}) {
         const allowed = isCurrent || host || (!g.turn.darts.length && g.players[prevIdx].id === id);
         if (!allowed) return err('Du darfst diesen Pfeil nicht ändern.');
         if (Game.correct(g, m.index == null ? null : Number(m.index), m.dart)) changed();
+        return;
+      }
+      case 'fixhist': { // Pfeil in einer früheren Aufnahme ändern: eigene Pfeile, bei Freunden darf der Host alle
+        if (!g || room.forfeit) return;
+        if (g.finished) return err('Das Spiel ist schon vorbei.');
+        const tp = g.players[Number(m.pi)];
+        if (!tp) return;
+        if (tp.id !== id && !(room.kind === 'friends' && id === room.hostId)) return err('Du darfst nur deine eigenen Pfeile ändern.');
+        const r = Game.editHistory(g, m.pi, m.hi, m.di, m.dart);
+        if (r === 'win') return err('Damit wäre das Spiel schon früher entschieden – das geht so nicht.');
+        if (r) changed();
         return;
       }
       case 'next':

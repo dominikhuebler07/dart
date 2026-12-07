@@ -68,7 +68,7 @@
         </button>
         <button class="tile" id="go-devices">
           <svg viewBox="0 0 24 24" aria-hidden="true"><rect x="2" y="4" width="14" height="10" rx="1.5"/><path d="M6 18h6M9 14v4"/><rect x="17" y="8" width="5" height="10" rx="1.2"/></svg>
-          <b>Geräte koppeln</b><small id="devices-tile-status">Am Laptop spielen, Handy als Kamera</small>
+          <b>Geräte koppeln</b><small id="devices-tile-status">Laptop oder Fernseher + Handy als Kamera</small>
         </button>
       </div>
       <div id="home-stats" class="home-stats hidden"></div>
@@ -155,7 +155,7 @@
           </button>
         </div>
         <button class="link hidden" id="b-tree">Turnierbaum</button>
-        <button class="icon-pill" id="b-link" aria-label="Geräte koppeln" title="Bildschirm / 2. Kamera koppeln">
+        <button class="icon-pill" id="b-link" aria-label="Geräte koppeln" title="Handys als Kamera koppeln">
           <svg viewBox="0 0 24 24" width="18" height="18" aria-hidden="true"><rect x="2" y="4" width="14" height="10" rx="1.5"/><path d="M6 18h6M9 14v4"/><rect x="17" y="8" width="5" height="10" rx="1.2"/></svg><i id="b-link-n"></i>
         </button>
         <span id="game-mode" class="game-mode"></span>
@@ -178,6 +178,10 @@
         <button class="btn" id="b-undo">Zurück</button>
         <button class="btn cta" id="b-next">Weiter</button>
       </div>
+      <details id="g-hist" class="hist hidden">
+        <summary>Frühere Aufnahmen <small class="muted">– Pfeil antippen zum Ändern</small></summary>
+        <div id="g-hist-list" class="hist-list"></div>
+      </details>
 
       <div id="opp-cam" class="opp-cam hidden">
         <div class="opp-head"><span id="opp-title">Live-Bild</span><button class="report-btn" id="b-report" aria-label="Gegner melden">🚩 Melden</button></div>
@@ -218,6 +222,10 @@
         <button class="btn" id="lp-undo">Zurück</button>
         <button class="btn cta" id="lp-next">Weiter</button>
       </div>
+      <details id="lp-hist" class="hist hidden">
+        <summary>Frühere Aufnahmen <small class="muted">– Pfeil antippen zum Ändern</small></summary>
+        <div id="lp-hist-list" class="hist-list"></div>
+      </details>
       <div id="cam-slot-learn"></div>
       <details class="panel lp-coach" id="lp-coach" open><summary>Tipps vom Coach</summary><div id="lp-coach-body"></div></details>
     </section>
@@ -254,32 +262,42 @@
     <!-- Geräte koppeln -->
     <section id="screen-devices" class="screen hidden">
       <h2>Geräte koppeln</h2>
-      <div class="panel">
-        <h3>Code eingeben</h3>
-        <p class="muted small"><b>Am Laptop spielen:</b> Am Handy hier „Dieses Handy ist die Kamera für den Laptop“ wählen und den Code, der dort steht, am Laptop eingeben. Der Laptop kann dann alles (online, Bot, Turniere, Club …), das Handy zählt nur die Pfeile.<br><b>Bildschirm / Prüf-Kamera:</b> Den Code vom Fernseher bzw. 2. Handy hier am Haupt-Handy eingeben.</p>
-        <div class="row">
-          <input id="dv-code" maxlength="6" placeholder="CODE" class="code-input" autocapitalize="characters" autocomplete="off" />
-          <button class="btn cta" id="dv-join">Koppeln</button>
-        </div>
-        <ul id="dv-list" class="plist dv-list"></ul>
-      </div>
-      <div class="dv-choices">
-        <button class="tile" id="dv-rcam">
-          <svg viewBox="0 0 24 24" aria-hidden="true"><rect x="6" y="2" width="12" height="20" rx="2"/><circle cx="12" cy="9" r="3"/><path d="M10 18h4"/></svg>
-          <b>Dieses Handy ist die Kamera für den Laptop</b><small>Empfohlen: am Laptop/PC wird gespielt (alle Funktionen), das Handy an der Scheibe zählt die Pfeile</small>
+      <p class="muted">Was ist dieses Gerät?</p>
+      <div class="dv-choices dv-four">
+        <button class="tile" id="dv-laptop">
+          <svg viewBox="0 0 24 24" aria-hidden="true"><rect x="4" y="5" width="16" height="10" rx="1.2"/><path d="M2 19h20l-2-4H4z"/></svg>
+          <b>Laptop / Computer</b><small>Hier wird gespielt – mit allen Funktionen</small>
         </button>
-        <button class="tile" id="dv-display">
+        <button class="tile" id="dv-tv">
           <svg viewBox="0 0 24 24" aria-hidden="true"><rect x="2" y="4" width="20" height="13" rx="1.5"/><path d="M8 21h8M12 17v4"/></svg>
-          <b>Dieses Gerät ist nur der Bildschirm</b><small>Fernseher: zeigt Spielstand und Kamerabild groß an, gespielt wird am Handy</small>
+          <b>Fernseher</b><small>Hier wird gespielt – mit allen Funktionen</small>
         </button>
-        <button class="tile" id="dv-cam2">
-          <svg viewBox="0 0 24 24" aria-hidden="true"><rect x="6" y="2" width="12" height="20" rx="2"/><circle cx="12" cy="8" r="2.5"/><path d="M10 18h4"/></svg>
-          <b>Dieses Handy ist eine Prüf-Kamera</b><small>Zweites Handy auf der anderen Seite der Scheibe – schaut sich jeden Pfeil genau an</small>
+        <button class="tile" id="dv-phone1">
+          <svg viewBox="0 0 24 24" aria-hidden="true"><rect x="6" y="2" width="12" height="20" rx="2"/><circle cx="12" cy="9" r="3"/><path d="M10 18h4"/></svg>
+          <b>1. Handy als Kamera</b><small>Steht vor der Scheibe und zählt die Pfeile</small>
         </button>
+        <button class="tile" id="dv-phone2">
+          <svg viewBox="0 0 24 24" aria-hidden="true"><rect x="6" y="2" width="12" height="20" rx="2"/><circle cx="12" cy="9" r="3"/><path d="M10 18h4"/></svg>
+          <b>2. Handy als Kamera</b><small>Freiwillig: von der anderen Seite – macht die Erkennung noch genauer</small>
+        </button>
+      </div>
+      <div class="panel center hidden" id="dv-host">
+        <h3>Code für deine Handys</h3>
+        <div id="dv-hcode" class="lobby-code">-----</div>
+        <div id="dv-hqr" class="dv-qr"></div>
+        <p class="muted small">Am Handy <b>dart-scan.com</b> öffnen → <b>Geräte koppeln</b> → <b>„1. Handy als Kamera“</b> → diesen Code eingeben. Oder den QR-Code mit der Handykamera scannen.</p>
+        <ul id="dv-slots" class="plist dv-list"></ul>
+        <button class="btn cta wide" id="dv-done">Fertig – los geht’s</button>
+      </div>
+      <div class="panel hidden" id="dv-phone">
+        <h3 id="dv-ptitle">1. Handy als Kamera</h3>
+        <p class="muted small">Gib den Code ein, der am Laptop bzw. Fernseher steht. Die Kamera startet, sobald die Kopplung geklappt hat.</p>
+        <div class="row">
+          <input id="dv-pcode" maxlength="6" placeholder="CODE" class="code-input" autocapitalize="characters" autocomplete="off" inputmode="text" />
+          <button class="btn cta" id="dv-pjoin">Koppeln</button>
+        </div>
       </div>
     </section>
-
-    <!-- Zweite Kamera -->
     <section id="screen-cam2" class="screen hidden">
       <h2 id="c2-title">Prüf-Kamera</h2>
       <div class="panel center" id="c2-codebox">
@@ -289,7 +307,7 @@
       </div>
       <div id="c2-state" class="tl-status"></div>
       <div id="cam-slot-cam2"></div>
-      <p class="muted small hidden" id="c2-about-r">Stell dieses Handy so vor die Scheibe wie sonst auch und lass es eingeschaltet (Bildschirm bleibt an). <b>Gespielt wird am Laptop</b> – dort siehst du Spielstand, Kamerabild und alle Funktionen. Das Handy erkennt die Pfeile und schickt sie an den Laptop. Die Scheibe wird automatisch gesucht – klappt das nicht, hier „Kamera neu starten“ tippen.</p>
+      <p class="muted small hidden" id="c2-about-r">Stell dieses Handy so vor die Scheibe wie sonst auch und lass es eingeschaltet (Bildschirm bleibt an). <b>Gespielt wird am Laptop bzw. Fernseher</b> – dort siehst du Spielstand, Kamerabild und alle Funktionen. Das Handy erkennt die Pfeile und schickt sie dorthin. Die Scheibe wird automatisch gesucht – klappt das nicht, hier „Kamera neu starten“ tippen.</p>
       <p class="muted small" id="c2-about">Stell dieses Handy auf die <b>andere Seite</b> der Scheibe als das Haupt-Handy (z. B. eins links, eins rechts unten). <b>Gezählt wird nur am Haupt-Handy.</b> Dieses Handy ist die Prüf-Kamera: Es filmt in voller Auflösung, und bei jedem Pfeil schaut es sich gezielt die Stelle an, die das Haupt-Handy gemeldet hat. Passt sein Blick dazu, werden beide Messungen zu einem genaueren Treffer verrechnet – passt er nicht, wird er ignoriert. So wird nie doppelt gezählt.</p>
       <button class="btn ghost wide" id="c2-stop">Beenden</button>
     </section>
@@ -366,7 +384,7 @@
   <div id="cam-panel" class="cam-panel">
     <div class="cam-wrap">
       <canvas id="cam-canvas"></canvas>
-      <img id="rcam-view" class="rcam-view hidden" alt="Bild vom Kamera-Handy" />
+      <div class="rcam-views hidden" id="rcam-views"><img id="rcam-view" class="rcam-view" alt="Bild vom 1. Handy" /><img id="rcam-view2" class="rcam-view hidden" alt="Bild vom 2. Handy" /></div>
       <div id="cam-off" class="cam-off">
         <p>Kamera ist aus</p>
         <button class="btn cta" id="b-cam-on">Kamera starten</button>
@@ -583,12 +601,8 @@
   <!-- Geräte koppeln (im Spiel) -->
   <dialog id="dlg-link">
     <form method="dialog" class="dlg">
-      <h3>Bildschirm / 2. Kamera</h3>
-      <p class="muted small">Am anderen Gerät DartScan öffnen → „Geräte koppeln“ → „Bildschirm“ oder „2. Kamera“. Den angezeigten Code hier eingeben:</p>
-      <div class="row">
-        <input id="lk-code" maxlength="6" placeholder="CODE" class="code-input" autocapitalize="characters" autocomplete="off" />
-        <button type="button" class="btn cta" id="lk-join">Koppeln</button>
-      </div>
+      <h3>Handys als Kamera</h3>
+      <div id="lk-host" class="center"></div>
       <ul id="lk-list" class="plist dv-list"></ul>
       <button value="cancel" class="btn ghost wide">Schließen</button>
     </form>
