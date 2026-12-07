@@ -366,7 +366,7 @@
       const F0 = this.field;
       if (F0 && F0.ref && Math.hypot(R.cx - F0.ref.cx, R.cy - F0.ref.cy) < 0.04 && Math.abs(R.r / F0.ref.r - 1) < 0.08) return;
       // Kamera steht woanders: gelernte Pfeilrichtung UND gelernte Spitzen-Korrektur gelten nicht mehr
-      if (F0 && (this.tipBias || 0) !== 0) { this.tipBias = 0; this.biasSamples = []; this.cb.onBias && this.cb.onBias(0, true); }
+      if (F0 && ((this.tipBias || 0) !== 0 || (this.rotFix || 0) !== 0)) { this.tipBias = 0; this.biasSamples = []; this.rotFix = 0; this.rotSamples = []; this.cb.onBias && this.cb.onBias(0, true); }
       this.field = { obs: [], fit: null, conflicts: 0, ref: R };
     }
     exportField() { return this.field ? { obs: this.field.obs, ref: this.field.ref } : null; }
@@ -1851,7 +1851,9 @@
         // Sichtbar ist das Ende des Spitzen-Zylinders (Ø ~2 mm) – es reicht im Bild um etwa den Spitzen-Radius über die
         // Einstichstelle (Mitte) hinaus. Gewertet wird die Mitte: um ~1 mm zurücksetzen (+ gelernte Korrektur).
         const back = (this.tipBias || 0) - (this.pointBack ?? 1.0);
-        const fx = bx + bdir[0] * back, fy = by + bdir[1] * back;
+        let fx = bx + bdir[0] * back, fy = by + bdir[1] * back;
+        // gelernte Fein-Drehung (aus Korrekturen genau an Segmentgrenzen, höchstens ±3°)
+        if (this.rotFix) { const c = Math.cos(this.rotFix * Math.PI / 180), s = Math.sin(this.rotFix * Math.PI / 180); [fx, fy] = [fx * c - fy * s, fx * s + fy * c]; }
         const dart = Board.score(fx, fy);
         dart.x = fx; dart.y = fy; dart.auto = true; dart.bdir = [Math.round(bdir[0] * 1000) / 1000, Math.round(bdir[1] * 1000) / 1000];
         if (r.unsure) dart.unsure = true; // Spitze verdeckt – geschätzt
@@ -1938,6 +1940,26 @@
       const target = Board.nearestInField(corrected, detected.x, detected.y);
       if (!target) return null;
       const vx = target[0] - detected.x, vy = target[1] - detected.y;
+      // Nachbarsegment knapp an der Grenze (gleicher Abstand zur Mitte): Raster minimal verdreht?
+      const r0 = Math.hypot(detected.x, detected.y), r1 = Math.hypot(target[0], target[1]);
+      if (r0 > 20 && Math.abs(r1 - r0) < 2.5 && corrected.seg !== 25 && Math.hypot(vx, vy) < 6) {
+        let da = (Math.atan2(target[1], target[0]) - Math.atan2(detected.y, detected.x)) * 180 / Math.PI;
+        if (da > 180) da -= 360; if (da < -180) da += 360;
+        if (Math.abs(da) < 4) {
+          const R = (this.rotSamples || (this.rotSamples = []));
+          R.push(da + Math.sign(da) * 0.4); // knapp über die Grenze hinaus
+          if (R.length > 8) R.shift();
+          if (R.length >= 3) {
+            const sorted = R.slice().sort((a, b) => a - b), med = sorted[sorted.length >> 1];
+            const same = R.filter((v) => Math.sign(v) === Math.sign(med)).length / R.length;
+            if (same >= 0.8) {
+              this.rotFix = Math.max(-3, Math.min(3, (this.rotFix || 0) + med));
+              this.rotSamples = [];
+              this.cb.onBias && this.cb.onBias(this.tipBias || 0);
+            }
+          }
+        }
+      }
       const along = vx * detected.bdir[0] + vy * detected.bdir[1];
       const lat = Math.hypot(vx - along * detected.bdir[0], vy - along * detected.bdir[1]);
       if (lat > 3 || Math.abs(along) > 15) return null; // nicht mit einem Längenfehler erklärbar

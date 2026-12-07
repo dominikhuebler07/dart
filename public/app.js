@@ -293,10 +293,7 @@
     }
     if (!old) { if (spoken) speak('Kein Pfeil zum Korrigieren', { force: true }); return false; }
     const changed = old.seg !== d.seg || old.mult !== d.mult;
-    if (old.auto && (old.seg !== d.seg || old.mult !== d.mult)) {
-      detector.learnFromCorrection(old, d);
-      addReport(old, d);
-    }
+    if (old.auto && (old.seg !== d.seg || old.mult !== d.mult)) learnCorrection(old, d);
     if (mode === 'online') send({ t: 'correct', index, dart: d });
     else if (Game.correct(game, index, d)) localChanged();
     if (spoken) speak('Korrigiert auf ' + say(d), { force: true, interrupt: true });
@@ -338,20 +335,38 @@
     const x = c.getContext('2d'); const im = x.createImageData(size, size); im.data.set(arr); x.putImageData(im, 0, 0);
     return c.toDataURL('image/png');
   }
-  function addReport(old, d) {
+  // Korrektur eines automatisch erkannten Pfeils: daraus lernen + ins Erkennungsprotokoll.
+  // Kam der Pfeil vom Kamera-Handy, lernt das Handy (dort sind Kalibrierung und Bilder) und schickt den Eintrag mit Bildern zurück.
+  function learnCorrection(old, d) {
+    if (old.rcam && window.DS.remoteCam && window.DS.remoteCam.active()) { window.DS.remoteCam.fix(old, d); return; }
+    detector.learnFromCorrection(old, d);
+    addReport(old, d);
+  }
+  window.DS.learnCorrection = learnCorrection;
+  function saveReportEntry(entry) {
+    RepDB.add(entry).then(async () => {
+      const all = await RepDB.all();
+      for (const r of all.slice(0, Math.max(0, all.length - 30))) await RepDB.del(r.id); // die neuesten 30 behalten
+      updateReportCount();
+    }).catch(() => { reportsMem.push(entry); if (reportsMem.length > 30) reportsMem.shift(); updateReportCount(); });
+  }
+  window.DS.saveReportEntry = saveReportEntry;
+  function addReport(old, d, keep) {
+    const entry = buildReport(old, d);
+    if (keep) return entry;
+    saveReportEntry(entry);
+  }
+  window.DS.buildReport = (old, d) => buildReport(old, d);
+  function buildReport(old, d) {
     const cap = detector.captures && detector.captures.find((c) => c.id === old.cid);
     const entry = {
       t: new Date().toISOString(), detected: B.label(old), corrected: B.label(d), x: old.x, y: old.y, bdir: old.bdir, bias: detector.tipBias || 0,
       by: cap ? cap.by : null, tip: cap ? cap.tip : null, frame: cap ? cap.frame : null,
       crop: cap ? { before: toPng(cap.before, cap.size), after: toPng(cap.after, cap.size) } : null,
       shot: cap && cap.shot ? cap.shot : null,
-      setup: { calib: detector.calib, view: detector.view, hz: detector.hz, w: detector.w, h: detector.h, field: detector.exportField(), version: APP_VERSION + ' ' + BUILD },
+      setup: { calib: detector.calib, view: detector.view, hz: detector.hz, w: detector.w, h: detector.h, field: detector.exportField(), rot: detector.rotFix || 0, version: APP_VERSION + ' ' + BUILD },
     };
-    RepDB.add(entry).then(async () => {
-      const all = await RepDB.all();
-      for (const r of all.slice(0, Math.max(0, all.length - 30))) await RepDB.del(r.id); // die neuesten 30 behalten
-      updateReportCount();
-    }).catch(() => { reportsMem.push(entry); if (reportsMem.length > 30) reportsMem.shift(); updateReportCount(); });
+    return entry;
   }
   const blobUrl = (b) => new Promise((res) => { if (!b) return res(null); const r = new FileReader(); r.onload = () => res(r.result); r.onerror = () => res(null); r.readAsDataURL(b); });
   async function downloadReport() {
@@ -820,7 +835,7 @@
         if (c.from) idx = VC.matchDart(darts, c.from);
         if (!(idx >= 0 && darts[idx])) { fail(c.from ? `Keine ${VC.label(c.from)} in der Aufnahme gefunden` : 'Kein Pfeil zum Korrigieren'); continue; }
         const old = darts[idx];
-        if (old.auto && (old.seg !== c.dart.seg || old.mult !== c.dart.mult)) { detector.learnFromCorrection(old, c.dart); addReport(old, c.dart); }
+        if (old.auto && (old.seg !== c.dart.seg || old.mult !== c.dart.mult)) learnCorrection(old, c.dart);
         Learn.setDart(lsess, idx, c.dart); renderLearnPlay();
         done.push((c.from ? VC.label(c.from) + ' → ' : '') + VC.label(c.dart));
       } else if (c.type === 'add') { if (lsess.st.curDone) { fail('Aufnahme ist voll – erst „weiter“'); continue; } learnDart(c.dart); detector.rebaseline(); done.push('+ ' + VC.label(c.dart)); }
@@ -867,7 +882,7 @@
     if (mode === 'test') { testHits.push(d); renderTestHits(); speak(say(d)); return; }
     if (mode === 'learn') {
       if (inIndex == null) { learnDart(d); detector.rebaseline(); }
-      else { const old = lsess.cur[inIndex]; if (old && old.auto) { detector.learnFromCorrection(old, d); addReport(old, d); } Learn.setDart(lsess, inIndex, d); renderLearnPlay(); }
+      else { const old = lsess.cur[inIndex]; if (old && old.auto) learnCorrection(old, d); Learn.setDart(lsess, inIndex, d); renderLearnPlay(); }
       return;
     }
     if (inIndex == null) { act.dart(d); detector.rebaseline(); }
@@ -965,7 +980,7 @@
     onBias(b, reset) {
       saveCalib();
       if (reset) return; // Kamera steht anders -> still neu lernen
-      toast(`Aus deinen Korrekturen gelernt: Pfeilspitze wird jetzt ${Math.abs(b).toFixed(1).replace('.', ',')} mm weiter ${b > 0 ? 'vorne' : 'hinten'} gesucht`, 5000);
+      toast('Aus deinen Korrekturen gelernt – die Erkennung ist jetzt feiner auf deine Scheibe eingestellt ✓', 5000);
     },
   });
   // Pfeile gezogen, Scheibe wieder leer (eigene Kamera oder Kamera-Handy)
@@ -991,6 +1006,7 @@
     window.DS.frameDart && window.DS.frameDart(B.label(d));
   }
   window.DS.acceptDart = acceptDart;
+  window.DS.correctDart = (i, d) => correctDart(i, d, false);
   window.DS.dartCount = () => (mode === 'learn' ? (lsess ? lsess.cur.length : 0) : game ? game.turn.darts.length : 0);
   // Prüf-Kamera hat genauer hingesehen und kommt auf ein anderes Feld: Pfeil still ersetzen (nur wenn er noch
   // unverändert in der laufenden Aufnahme steckt – eine Korrektur von Hand hat immer Vorrang)
@@ -1045,7 +1061,7 @@
   // v: 2 = Kalibrierung ab v2.4 (genauer: halbes Pixel Versatz behoben, Spitzen-Zylinder berücksichtigt)
   let calFromOld = false;
   function saveCalib() {
-    if (detector.calib) LS.set('ds.cal', { v: 2, pts: detector.calib, view: detector.view, hz: detector.hz, bias: detector.tipBias || 0, user: !!detector.userOriented });
+    if (detector.calib) LS.set('ds.cal', { v: 2, pts: detector.calib, view: detector.view, hz: detector.hz, bias: detector.tipBias || 0, rot: detector.rotFix || 0, user: !!detector.userOriented });
   }
   (() => {
     const c = LS.get('ds.cal', null);
@@ -1056,6 +1072,7 @@
       // alte Erkennung (die den Spitzen-Zylinder nicht berücksichtigte) -> zurücksetzen
       calFromOld = c.v !== 2;
       detector.tipBias = calFromOld ? 0 : Math.max(-4, Math.min(4, c.bias || 0));
+      detector.rotFix = calFromOld ? 0 : Math.max(-3, Math.min(3, c.rot || 0));
       detector.userOriented = !!c.user; // 20 wurde vom Nutzer selbst angetippt
       detector.setCalibration(c.pts);
       return;
@@ -1467,7 +1484,7 @@
     if (!D.solveH(pts, D.CAL_DST)) { if (!quiet) toast('Punkte ungültig – bitte neu setzen'); return false; }
     detector.userOriented = !!userOriented;
     detector.setCalibration(pts);
-    detector.tipBias = 0; detector.biasSamples = []; // neue Kameraposition: neu lernen
+    detector.tipBias = 0; detector.biasSamples = []; detector.rotFix = 0; detector.rotSamples = []; // neue Kameraposition: neu lernen
     const q = detector.refineCalibration(pts);
     detector.quality = q ? q.quality : null;
     detector.lost = false; lostSince = 0;

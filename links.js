@@ -146,7 +146,21 @@ function createLinks(opts = {}) {
         if (!ok) return;
         const num = (v) => (Number.isFinite(v) && Math.abs(v) < 1000 ? v : undefined);
         const bdir = Array.isArray(d.bdir) && d.bdir.length === 2 && d.bdir.every(Number.isFinite) ? d.bdir : undefined;
-        send(L.ctl, { t: 'camdart', code: L.code, key: String(m.key || '').slice(0, 80), dart: { seg, mult, value: seg * mult, x: num(d.x), y: num(d.y), bdir, unsure: !!d.unsure, auto: true } });
+        send(L.ctl, { t: 'camdart', code: L.code, key: String(m.key || '').slice(0, 80), dart: { seg, mult, value: seg * mult, x: num(d.x), y: num(d.y), bdir, unsure: !!d.unsure, auto: true, cid: Number.isInteger(d.cid) ? d.cid : undefined } });
+        return;
+      }
+      case 'camfix': { // Laptop -> Kamera-Handy: ein erkannter Pfeil wurde korrigiert (Handy lernt daraus)
+        const o = m.old || {}, n = m.neu || {};
+        const num = (v) => (Number.isFinite(v) && Math.abs(v) < 1000 ? v : undefined);
+        const msg = { t: 'camfix', old: { seg: Number(o.seg), mult: Number(o.mult), x: num(o.x), y: num(o.y), bdir: Array.isArray(o.bdir) && o.bdir.length === 2 && o.bdir.every(Number.isFinite) ? o.bdir : undefined, cid: Number.isInteger(o.cid) ? o.cid : undefined }, neu: { seg: Number(n.seg), mult: Number(n.mult) } };
+        for (const L of devicesOf(ws, 'cam')) send(L.device, msg);
+        return;
+      }
+      case 'camrep': { // Kamera-Handy -> Laptop: Eintrag fürs Erkennungsprotokoll (mit Bildausschnitten)
+        const L = ws.link;
+        if (!(L && L.role === 'cam' && L.ctl) || !m.entry || typeof m.entry !== 'object') return;
+        if (JSON.stringify(m.entry).length > 240e3) return;
+        send(L.ctl, { t: 'camrep', code: L.code, entry: m.entry });
         return;
       }
       case 'camclear': { // Kamera-Handy -> Laptop: Scheibe ist wieder leer (Pfeile gezogen)
@@ -173,7 +187,7 @@ function createLinks(opts = {}) {
       }
     }
   }
-  const TYPES = new Set(['linknew', 'linkresume', 'linkjoin', 'unlink', 'show', 'dispcmd', 'cam2ctl', 'cam2check', 'cam2dart', 'cam2state', 'camctl', 'camdart', 'camclear', 'camstate', 'camframe']);
+  const TYPES = new Set(['linknew', 'linkresume', 'linkjoin', 'unlink', 'show', 'dispcmd', 'cam2ctl', 'cam2check', 'cam2dart', 'cam2state', 'camctl', 'camdart', 'camclear', 'camstate', 'camframe', 'camfix', 'camrep']);
 
   // Kamerabild des Haupt-Handys an seine Bildschirme
   function relay(ws, msg) {

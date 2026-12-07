@@ -173,15 +173,21 @@
     get frame() { return rcam.frame; },
     frameFresh: () => !!rcam.frame && Date.now() - rcam.frameAt < 3000,
     sync() { rcamSync(false); },
+    // Korrektur am Laptop: das Handy lernt daraus und schickt den Protokoll-Eintrag (mit Bildern) zurück
+    fix(old, d) {
+      const msg = { t: 'camfix', old: { seg: old.seg, mult: old.mult, x: old.x, y: old.y, bdir: old.bdir, cid: old.cid }, neu: { seg: d.seg, mult: d.mult } };
+      if (rcamOnline()) net.send(msg);
+      else DS.saveReportEntry && DS.saveReportEntry({ t: new Date().toISOString(), detected: window.Board.label(old), corrected: window.Board.label(d), x: old.x, y: old.y, bdir: old.bdir, setup: { note: 'Kamera-Handy nicht verbunden – ohne Bilder' } });
+    },
     rebaseline() { if (rcamOnline()) net.send({ t: 'camctl', key: String(rcam.ctl.key || ''), phase: rcam.ctl.phase, frames: rcamWantFrames(), cmd: 'rebase' }); },
   };
   setInterval(() => rcamSync(false), 500);
   net.on('camdart', (m) => {
     if (role !== 'main' || !m.dart) return;
     if (String(m.key) !== String(DS.turnKey() || '')) return; // gehört zu einer schon beendeten Aufnahme
-    DS.acceptDart(m.dart, null);
-    if (rcam.frame) { /* Treffer-Markierung kommt mit dem nächsten Bild */ }
+    DS.acceptDart({ ...m.dart, rcam: true }, null);
   });
+  net.on('camrep', (m) => { if (role === 'main' && m.entry && DS.saveReportEntry) DS.saveReportEntry({ ...m.entry, via: 'Kamera-Handy' }); });
   net.on('camclear', (m) => { if (role === 'main' && String(m.key) === String(DS.turnKey() || '') && DS.boardCleared) DS.boardCleared(); });
   net.on('camstate', (m) => {
     if (role !== 'main') return;
@@ -600,9 +606,24 @@
   });
   DS.rcamDart = (d) => {
     if (role !== 'cam') return;
-    net.send({ t: 'camdart', key: rkey, dart: { seg: d.seg, mult: d.mult, x: d.x, y: d.y, bdir: d.bdir || null, unsure: !!d.unsure } });
+    net.send({ t: 'camdart', key: rkey, dart: { seg: d.seg, mult: d.mult, x: d.x, y: d.y, bdir: d.bdir || null, unsure: !!d.unsure, cid: d.cid } });
     rframeAt = 0; // gleich ein Bild mit Treffer-Markierung schicken
   };
+  // Der Laptop hat einen Pfeil korrigiert: hier lernen (Kalibrierung/Bilder sind am Handy) und Protokoll-Eintrag zurückschicken
+  net.on('camfix', async (m) => {
+    if (role !== 'cam' || !m.old || !m.neu) return;
+    const old = { ...m.old, auto: true };
+    try { DS.detector.learnFromCorrection(old, m.neu); } catch (_) {}
+    const e = DS.buildReport ? DS.buildReport(old, m.neu) : null;
+    if (!e) return;
+    // Foto (Blob) mitschicken, wenn es klein genug ist
+    if (e.shot && typeof Blob !== 'undefined' && e.shot instanceof Blob) {
+      e.shot = e.shot.size < 110e3 ? await new Promise((res) => { const r = new FileReader(); r.onload = () => res(r.result); r.onerror = () => res(null); r.readAsDataURL(e.shot); }) : null;
+    }
+    let msg = { t: 'camrep', entry: e };
+    if (JSON.stringify(msg).length > 230e3) { e.shot = null; msg = { t: 'camrep', entry: e }; }
+    net.send(msg);
+  });
   DS.rcamCleared = () => { if (role === 'cam') net.send({ t: 'camclear', key: rkey }); };
   setInterval(() => {
     if (role !== 'cam') return;

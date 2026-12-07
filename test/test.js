@@ -265,6 +265,23 @@ console.log(`${pass} Tests bestanden (inkl. Statistik)`);
   det.learnFromCorrection(mk(40, -60), { seg: 3, mult: 1 }); // seitlich unerklärbar -> ignoriert
   ok(det.tipBias === before, 'unerklärbare Korrektur wird nicht gelernt');
 }
+// --- Lernen aus Korrekturen: Raster minimal verdreht (Fehler genau an Segmentgrenzen, wie im Protokoll 17→3, 19→7) ---
+{
+  const det = new Det.DartDetector({});
+  const B2 = require('../public/board.js');
+  const at = (deg, r) => ({ auto: true, x: r * Math.cos(deg * Math.PI / 180), y: r * Math.sin(deg * Math.PI / 180), bdir: [-0.9, 0.4] });
+  det.learnFromCorrection(at(80.7, 51), { seg: 3, mult: 1 });
+  det.learnFromCorrection(at(116.6, 24), { seg: 7, mult: 1 });
+  ok(!det.rotFix, 'nach 2 Grenz-Korrekturen noch nichts gedreht');
+  det.learnFromCorrection(at(152.5, 70), { seg: 8, mult: 1 }); // 16|8-Grenze bei 153°
+  ok(det.rotFix > 0.3 && det.rotFix <= 3, 'Fein-Drehung gelernt: ' + (det.rotFix || 0).toFixed(2) + '°');
+  const rot = (p, a) => [p.x * Math.cos(a * Math.PI / 180) - p.y * Math.sin(a * Math.PI / 180), p.x * Math.sin(a * Math.PI / 180) + p.y * Math.cos(a * Math.PI / 180)];
+  const p3 = rot(at(80.6, 51), det.rotFix);
+  ok(B2.score(p3[0], p3[1]).seg === 3, 'derselbe Wurf zählt jetzt richtig (3)');
+  const r0 = det.rotFix;
+  det.learnFromCorrection(at(-28, 60), { seg: 25, mult: 1 }); // 4 statt Bull: kein Drehfehler
+  ok(det.rotFix === r0, 'grobe Fehler verstellen die Drehung nicht');
+}
 console.log(`${pass} Tests bestanden (inkl. Weiter-Fix)`);
 
 // --- Sprachbefehle ---

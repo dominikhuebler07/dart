@@ -39,6 +39,11 @@ Dazu Statistik (Heatmap, Felder, Average, Doppelquote …), Konten per Google od
 | `firestore.rules` | Sicherheitsregeln für die Datenbank (in Firebase einfügen) |
 | `test/` | `npm test`: Regeln, Erkennung, Pfeile ziehen, Online, Turniere, Kopplung, 2 Kameras, Anmeldung, Lernpfad, Sprachbefehle |
 
+## Neu in Version 2.7.1 – Erkennung nachschärfen
+
+- **Fein-Drehung lernen**: Werden Pfeile genau an einer Segmentgrenze mehrmals dem Nachbarfeld zugeordnet (z. B. 17 statt 3, 19 statt 7) und korrigiert, dreht DartScan das Raster nach 3 gleichartigen Korrekturen minimal nach (höchstens ±3°). Wird zurückgesetzt, wenn das Handy anders steht.
+- **Laptop + Kamera-Handy**: Korrekturen am Laptop gehen ans Handy – dort wird daraus gelernt, und der Eintrag im Erkennungsprotokoll kommt **mit Bildausschnitten und Kalibrierung** zurück (vorher war das Protokoll am Laptop ohne Bilder).
+
 ## Neu in Version 2.7 – Am Laptop spielen
 
 - **Am Laptop/PC spielen, Handy ist nur die Kamera**: Handy → Geräte koppeln → „Dieses Handy ist die Kamera für den Laptop“ (zeigt einen Code, oder direkt `?kamera`). Laptop → dart-scan.com → Geräte koppeln → Code eingeben. Der Laptop ist dann eine ganz normale DartScan-App mit **allen** Funktionen (online, Turniere, Bot, Club, Lernpfad, Statistik, Konto); das Handy erkennt die Pfeile und schickt sie an den Laptop, dazu ein Livebild (auch für Online-Gegner). Der alte Modus „nur Bildschirm“ bleibt für Fernseher.
