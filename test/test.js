@@ -257,8 +257,10 @@ console.log(`${pass} Tests bestanden (inkl. Statistik)`);
   const det = new Det.DartDetector({});
   const mk = (x, y) => ({ auto: true, x, y, bdir: [0, -1] }); // Spitze zeigt Richtung -y
   // erkannt 4 mm "hinter" der echten Spitze: oberhalb des Triple-Rings statt darin
-  for (const x of [-3, 1, 2, -1]) det.learnFromCorrection(mk(x, -94), { seg: 20, mult: 3 });
-  ok(det.tipBias > 2 && det.tipBias < 8, 'gelernte Verschiebung ' + (det.tipBias || 0).toFixed(1) + ' mm');
+  for (const x of [-3, 1, 2, -1, 0]) det.learnFromCorrection(mk(x, -94), { seg: 20, mult: 3 });
+  ok(!det.tipBias, 'nach 5 Korrekturen noch nichts verstellt');
+  det.learnFromCorrection(mk(2, -94), { seg: 20, mult: 3 });
+  ok(det.tipBias > 2 && det.tipBias <= 4, 'gelernte Verschiebung ' + (det.tipBias || 0).toFixed(1) + ' mm');
   const before = det.tipBias;
   det.learnFromCorrection(mk(40, -60), { seg: 3, mult: 1 }); // seitlich unerklärbar -> ignoriert
   ok(det.tipBias === before, 'unerklärbare Korrektur wird nicht gelernt');

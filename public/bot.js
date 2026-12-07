@@ -5,12 +5,14 @@
   else root.Bot = factory(root.Board, root.DartGame);
 })(typeof self !== 'undefined' ? self : this, function (Board, Game) {
   // sigma = Streuung in mm (Standardabweichung je Richtung); avg = ungefährer 3-Dart-Average (501)
+  // sigma = Streuung in mm, dbl = zusätzliche Unsicherheit auf Doppel/Bull, miss = Anteil völlig verzogener Pfeile
+  // (daneben/abgeprallt), single = zielt aufs große Feld statt aufs Triple; avg = ungefährer 3-Dart-Average (501, ganzes Leg)
   const LEVELS = [
-    { id: 1, name: 'Anfänger', sigma: 27.5, avg: 30 },
-    { id: 2, name: 'Hobby', sigma: 18, avg: 45 },
-    { id: 3, name: 'Vereinsspieler', sigma: 13, avg: 60 },
-    { id: 4, name: 'Profi', sigma: 9, avg: 80 },
-    { id: 5, name: 'Weltklasse', sigma: 6.5, avg: 98 },
+    { id: 1, name: 'Anfänger', sigma: 36, dbl: 1.25, miss: 0.07, single: true, avg: 18 },
+    { id: 2, name: 'Hobby', sigma: 27, dbl: 1.25, miss: 0.04, single: true, avg: 26 },
+    { id: 3, name: 'Vereinsspieler', sigma: 19, dbl: 1.2, miss: 0.02, single: false, avg: 40 },
+    { id: 4, name: 'Profi', sigma: 12.5, dbl: 1.12, miss: 0.005, single: false, avg: 60 },
+    { id: 5, name: 'Weltklasse', sigma: 7.5, dbl: 1.06, miss: 0, single: false, avg: 88 },
   ];
   const level = (id) => LEVELS.find((l) => l.id === Number(id)) || LEVELS[2];
 
@@ -47,10 +49,14 @@
   // Einen Pfeil werfen. Gibt { seg, mult, value, x, y } zurück.
   function throwDart(rem, dartsLeft, doubleOut, lvl, rnd = Math.random) {
     const L = level(lvl);
-    const t = target(rem, dartsLeft, doubleOut);
+    let t = target(rem, dartsLeft, doubleOut);
+    // schwächere Spieler zielen beim Punkten aufs große Feld, nicht aufs Triple
+    if (L.single && t.mult === 3) t = { seg: t.seg, mult: 1 };
+    // völlig verzogen (neben die Scheibe / abgeprallt)
+    if (L.miss && rnd() < L.miss) return { seg: 0, mult: 0, value: 0, x: null, y: null, bot: true };
     const [ax, ay] = aimPoint(t);
-    // aufs Doppel/Bull etwas unsicherer (Druck), Profis weniger
-    const s = L.sigma * (t.mult === 2 || t.seg === 25 ? 1.08 : 1);
+    // aufs Doppel/Bull unsicherer (Druck) – je schwächer, desto mehr
+    const s = L.sigma * (t.mult === 2 || t.seg === 25 ? L.dbl : 1);
     const x = ax + gauss(rnd) * s, y = ay + gauss(rnd) * s;
     const d = Board.score(x, y);
     return { seg: d.seg, mult: d.mult, value: d.value, x: Math.round(x * 10) / 10, y: Math.round(y * 10) / 10, bot: true };

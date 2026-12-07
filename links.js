@@ -36,7 +36,7 @@ function createLinks(opts = {}) {
   function handle(ws, m) {
     switch (m.t) {
       case 'linknew': { // Zusatzgerät: Bildschirm oder 2. Kamera
-        const role = m.role === 'cam2' ? 'cam2' : 'display';
+        const role = m.role === 'cam2' ? 'cam2' : m.role === 'cam' ? 'cam' : 'display';
         drop(ws);
         const L = { code: newCode(), role, device: ws, ctl: null, created: now(), token: token(), ctlToken: null, name: String(m.name || '').slice(0, 24) };
         links.set(L.code, L);
@@ -129,6 +129,43 @@ function createLinks(opts = {}) {
         send(L.ctl, { t: 'cam2dart', code: L.code, id: m.id, dart: d, key: m.key, q: Number.isFinite(m.q) ? m.q : null, ts: now() });
         return;
       }
+      // ---------- Kamera-Handy für Laptop/PC: das Handy filmt und erkennt, der Laptop spielt (alle Funktionen) ----------
+      case 'camctl': { // Laptop -> Kamera-Handy: Aufnahme-Nummer, Phase (werfen/ziehen/Pause), Bild gewünscht, Befehle
+        const phase = ['throw', 'pull', 'idle'].includes(m.phase) ? m.phase : 'idle';
+        const cmd = m.cmd === 'rebase' ? 'rebase' : null;
+        const msg = { t: 'camctl', key: String(m.key || '').slice(0, 80), phase, frames: !!m.frames, cmd, who: String(m.who || '').slice(0, 40) };
+        for (const L of devicesOf(ws, 'cam')) send(L.device, msg);
+        return;
+      }
+      case 'camdart': { // Kamera-Handy -> Laptop: erkannter Pfeil
+        const L = ws.link;
+        if (!(L && L.role === 'cam' && L.ctl)) return;
+        const d = m.dart || {};
+        const seg = Number(d.seg), mult = Number(d.mult);
+        const ok = (seg === 0 && mult === 0) || (seg >= 1 && seg <= 20 && mult >= 1 && mult <= 3) || (seg === 25 && (mult === 1 || mult === 2));
+        if (!ok) return;
+        const num = (v) => (Number.isFinite(v) && Math.abs(v) < 1000 ? v : undefined);
+        const bdir = Array.isArray(d.bdir) && d.bdir.length === 2 && d.bdir.every(Number.isFinite) ? d.bdir : undefined;
+        send(L.ctl, { t: 'camdart', code: L.code, key: String(m.key || '').slice(0, 80), dart: { seg, mult, value: seg * mult, x: num(d.x), y: num(d.y), bdir, unsure: !!d.unsure, auto: true } });
+        return;
+      }
+      case 'camclear': { // Kamera-Handy -> Laptop: Scheibe ist wieder leer (Pfeile gezogen)
+        const L = ws.link;
+        if (L && L.role === 'cam' && L.ctl) send(L.ctl, { t: 'camclear', code: L.code, key: String(m.key || '').slice(0, 80) });
+        return;
+      }
+      case 'camstate': { // Kamera-Handy -> Laptop: bereit? Statuszeile
+        const L = ws.link;
+        if (L && L.role === 'cam' && L.ctl) send(L.ctl, { t: 'camstate', code: L.code, ready: !!m.ready, text: String(m.text || '').slice(0, 120), q: Number.isFinite(m.q) ? m.q : null });
+        return;
+      }
+      case 'camframe': { // Kamera-Handy -> Laptop: Livebild (für den Laptop selbst und für Online-Gegner)
+        const L = ws.link;
+        if (!(L && L.role === 'cam' && L.ctl)) return;
+        if (typeof m.img !== 'string' || m.img.length > 200e3 || !m.img.startsWith('data:image/jpeg;base64,')) return;
+        send(L.ctl, { t: 'camframe', code: L.code, img: m.img, label: typeof m.label === 'string' ? m.label.slice(0, 12) : null });
+        return;
+      }
       case 'cam2state': { // 2. Kamera -> Haupt-Handy: bereit / Scheibe verloren
         const L = ws.link;
         if (L && L.role === 'cam2' && L.ctl) send(L.ctl, { t: 'cam2state', code: L.code, ready: !!m.ready, q: m.q });
@@ -136,7 +173,7 @@ function createLinks(opts = {}) {
       }
     }
   }
-  const TYPES = new Set(['linknew', 'linkresume', 'linkjoin', 'unlink', 'show', 'dispcmd', 'cam2ctl', 'cam2check', 'cam2dart', 'cam2state']);
+  const TYPES = new Set(['linknew', 'linkresume', 'linkjoin', 'unlink', 'show', 'dispcmd', 'cam2ctl', 'cam2check', 'cam2dart', 'cam2state', 'camctl', 'camdart', 'camclear', 'camstate', 'camframe']);
 
   // Kamerabild des Haupt-Handys an seine Bildschirme
   function relay(ws, msg) {

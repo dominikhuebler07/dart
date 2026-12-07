@@ -874,3 +874,7 @@ dialog.help-dlg { width: min(620px, calc(100vw - 20px)); max-height: calc(100dvh
 
 .report-btn { background: rgba(229, 50, 43, 0.14); color: #ff9a8f; border: 1px solid rgba(229, 50, 43, 0.6); border-radius: 999px; padding: 5px 12px; font: inherit; font-size: 0.85rem; font-weight: 700; cursor: pointer; flex: none; }
 .report-btn:active { transform: scale(0.97); }
+
+/* Laptop mit Kamera-Handy: Bild vom Handy statt eigener Kamera */
+.rcam-view { display: block; width: 100%; height: auto; max-height: 52vh; min-height: 160px; background: #000; object-fit: contain; }
+.cam-panel.remote #cam-canvas, .cam-panel.remote #cam-off, .cam-panel.remote #zoom-row, .cam-panel.remote #cam-tools, .cam-panel.remote #calib-tools, .cam-panel.remote #cam-hint { display: none !important; }

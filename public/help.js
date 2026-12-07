@@ -25,7 +25,7 @@
         <li><b>Lernpfad</b>: Training vom Anfänger zum Profi.</li>
         <li><b>Turniere</b>: K.-o.-Turniere mit Spielern aus aller Welt.</li>
         <li><b>Kamera</b>: Kamera einrichten, kalibrieren und Treffer testen.</li>
-        <li><b>Geräte koppeln</b>: Laptop/Fernseher als Bildschirm oder ein 2. Handy als zusätzliche Kamera.</li>
+        <li><b>Geräte koppeln</b>: am Laptop spielen (Handy als Kamera), Fernseher als Bildschirm oder ein 2. Handy als zusätzliche Kamera.</li>
       </ul>`],
     ['Home-Taste (oben in der Mitte)', `
       <p>Die <b>Home-Taste</b> bringt dich von überall zur Startseite. Ein lokales Spiel und eine laufende Lektion werden dabei <b>gespeichert</b> – auf der Startseite geht es mit <b>Weiterspielen</b> bzw. <b>Lektion fortsetzen</b> genau dort weiter. Nur ein laufendes Online-Spiel fragt vorher nach, weil Verlassen dort als Aufgabe zählt.</p>`],
@@ -104,8 +104,15 @@
         <li>Für Online, Turniere und den Lernpfad brauchst du ein <b>Konto</b> (Profil → Anmelden).</li>
       </ul>`],
     ['Geräte koppeln (Laptop / Fernseher / 2. Kamera)', `
+      <p><b>Am Laptop spielen (empfohlen):</b></p>
       <ul>
-        <li>Am Laptop oder Fernseher <b>dart-scan.com</b> öffnen und „Als Bildschirm verwenden“ wählen – es erscheinen ein Code und ein QR-Code.</li>
+        <li>Am Handy: <b>Geräte koppeln → „Dieses Handy ist die Kamera für den Laptop“</b>. Das Handy zeigt einen Code.</li>
+        <li>Am Laptop: <b>dart-scan.com</b> öffnen (gern mit deinem Konto anmelden) → <b>Geräte koppeln</b> → Code eingeben.</li>
+        <li>Jetzt spielst du ganz normal am Laptop – <b>mit allen Funktionen</b>: online, Turniere, Bot, Club, Lernpfad, Statistik. Das Handy steht an der Scheibe, erkennt die Pfeile und schickt sie an den Laptop. Online sieht dein Gegner das Bild vom Handy.</li>
+      </ul>
+      <p><b>Fernseher nur als Anzeige:</b></p>
+      <ul>
+        <li>Am Fernseher <b>dart-scan.com</b> öffnen und „Dieses Gerät ist nur der Bildschirm“ wählen – es erscheinen ein Code und ein QR-Code.</li>
         <li>Am Handy <b>Geräte koppeln</b> (oder im Spiel das Bildschirm-Symbol) und den Code eingeben bzw. den QR-Code scannen.</li>
         <li>Der Bildschirm zeigt Punktestand, Kamerabild, Finish-Weg und letzte Aufnahmen groß an – und du kannst dort <b>alles steuern</b>: Pfeile korrigieren und eintragen, Weiter/Zurück/Miss, <b>Revanche</b>, <b>neues Spiel</b> mit Modus, <b>Weiterspielen</b>, <b>Lektionen</b> und die <b>Statistik</b>.</li>
         <li><b>Ton an</b> am Bildschirm: Die Ansage kommt dann aus den Laptop-Lautsprechern.</li>
@@ -201,7 +208,7 @@
     { el: '#b-next', t: 'Nächster Spieler', x: 'Mit <b>Weiter</b> ist der nächste Spieler dran. Mit Kamera passiert das automatisch, sobald du die Pfeile aus der Scheibe ziehst.', task: 'Tipp auf <b>Weiter</b>.', start: (s) => { s.id = G() ? G().turnId : 0; }, done: (s) => G() && G().turnId !== s.id },
     { el: '#screen-game [data-voice]', t: 'Ansage', x: 'DartScan sagt jeden Wurf an – „Triple 20“, „Hundertachtzig!“, „Rest 40“. Deine Wahl wird gemerkt.', task: 'Tipp auf den <b>Lautsprecher</b>, damit die Ansage an ist.', done: () => window.Speech && window.Speech.enabled, skipIf: () => window.Speech && window.Speech.enabled },
     { el: '#b-mic', t: 'Sprachbefehle', x: 'Mit dem Mikrofon steuerst du DartScan per Stimme: <b>„Hey DartScan, weiter“</b>, <b>„Hey DartScan, korrigiere 4 auf 18“</b> oder <b>„der zweite war Doppel 16“</b>. Alle Befehle stehen in der Spielerklärung.' },
-    { el: '#b-link', t: 'Geräte koppeln', x: 'Hier koppelst du einen Laptop oder Fernseher als großen Bildschirm – dort kannst du dann alles steuern – oder ein zweites Handy als zusätzliche Kamera.' },
+    { el: '#b-link', t: 'Geräte koppeln', x: 'Hier koppelst du Geräte: am Laptop spielen und das Handy ist nur die Kamera, ein Fernseher als großer Bildschirm oder ein zweites Handy als zusätzliche Kamera.' },
     { el: '#btn-homec', t: 'Die Home-Taste', x: 'Oben in der Mitte: Von überall zurück zur Startseite. Das Spiel wird dabei gespeichert.', task: 'Tipp auf <b>Home</b>.', done: () => onScreen('home') },
     { el: '#go-resume', t: 'Weiterspielen', x: 'Hier geht es mit dem gespeicherten Spiel genau dort weiter, wo du aufgehört hast.' },
     { el: '#go-bot', t: 'Gegen den Bot', x: 'Kein Gegner da? Spiel gegen den Bot – von Anfänger bis Weltklasse. Er wirft wie ein echter Spieler.' },

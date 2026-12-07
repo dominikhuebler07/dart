@@ -230,12 +230,18 @@
     botFor = key;
     clearTimeout(botTimer);
     const lvl = game.bots[game.players[game.current].id];
-    botTimer = setTimeout(() => {
+    // Tempo wie ein echter Spieler (ca. 2 s pro Pfeil) – und nie, während noch angesagt wird
+    const wait = game.turn.darts.length === 0 ? 2200 : Game.turnComplete(game) ? 2400 : 1900;
+    const t0 = Date.now();
+    const go = () => {
       if (!botTurn() || botFor !== key || screen !== 'game') { botFor = null; return; }
+      const sp = window.Speech;
+      if (sp && sp.enabled !== false && (sp.talking || sp.speaking) && Date.now() - t0 < wait + 8000) { botTimer = setTimeout(go, 250); return; }
       if (Game.turnComplete(game)) { act.next(); return; }
       const rem = game.turn.darts.reduce((r, d) => r - d.value, game.turn.startScore);
       act.dart(Bot.throwDart(rem, 3 - game.turn.darts.length, game.doubleOut, lvl));
-    }, game.turn.darts.length === 0 ? 1100 : Game.turnComplete(game) ? 1500 : 850);
+    };
+    botTimer = setTimeout(go, wait);
   }
   hooks.update.push(() => botDrive());
   hooks.show.push((n) => { if (n === 'game') { botFor = null; botDrive(); } });
@@ -582,8 +588,17 @@
           if (total === 180) setTimeout(() => S.max(), 180); else if (total >= 100) setTimeout(() => S.good(total), 180);
         }
       }
-    } else if (ann && ann.id !== cur.id && cur.n === 0 && !game.finished) {
+    } else if ((!ann || ann.id !== cur.id) && cur.n === 0 && !game.finished) {
       window.Sound && window.Sound.turn(); // nächster Spieler
+      // Spielerwechsel ansagen: „Max ist dran“ (bei mehreren Spielern), im Finishbereich mit Rest
+      if (game.players.length > 1) {
+        const p = game.players[game.current];
+        const isBot = game.bots && game.bots[p.id];
+        const name = isBot ? 'Der Bot' : String(p.name || '').replace(/\s*·.*$/, '').trim() || 'Nächster Spieler';
+        const parts = [`${name} ist dran`];
+        if (Game.checkout(p.score, 3, game.doubleOut)) parts.push('Rest ' + p.score);
+        speak(parts);
+      }
     }
     ann = cur;
   }
@@ -926,18 +941,16 @@
   const detector = new D.DartDetector({
     onDart(d, info) {
       if (mode === 'cam2') { window.DS.cam2Dart && window.DS.cam2Dart(d, info); lastTip = { u: info.u, v: info.v, t: Date.now(), label: B.label(d) }; return; }
+      // Kamera-Handy für den Laptop: Pfeil nur melden, gezählt wird am Laptop
+      if (mode === 'rcam') { window.DS.rcamDart && window.DS.rcamDart(d); lastTip = { u: info.u, v: info.v, t: Date.now(), label: B.label(d) }; return; }
       // mit 2. Kamera: kurz auf deren Treffer warten und beide verrechnen
       if (window.DS.fuse && window.DS.fuse.active()) { window.DS.fuse.main(d, info); return; }
       acceptDart(d, info);
     },
     onCleared() {
       if (mode === 'cam2') return;
-      if (mode === 'test') { testHits = []; renderTestHits(); return; }
-      if (mode === 'learn') { learnCleared(); return; }
-      if (!game || game.finished || !myTurn()) return;
-      if (game.turn.darts.length === 0) return;
-      if (settings.autoNext) act.next();
-      else toast('Scheibe frei – „Weiter" drücken');
+      if (mode === 'rcam') { window.DS.rcamCleared && window.DS.rcamCleared(); return; }
+      boardCleared();
     },
     onStatus(s) { setCamStatus(s); },
     onLargeChange() { /* z. B. Licht geändert */ },
@@ -949,11 +962,24 @@
     onLost() { lostSince = Date.now(); toast('Scheibe nicht mehr gefunden – ich suche sie automatisch …', 4000); },
     onShift() { saveCalib(); }, // kleine Erschütterung ausgeglichen
     onField(f) { LS.set('ds.field', f); }, // gelernte Pfeilrichtung (Spitze -> Flight) bei diesem Aufbau
-    onBias(b) {
+    onBias(b, reset) {
       saveCalib();
+      if (reset) return; // Kamera steht anders -> still neu lernen
       toast(`Aus deinen Korrekturen gelernt: Pfeilspitze wird jetzt ${Math.abs(b).toFixed(1).replace('.', ',')} mm weiter ${b > 0 ? 'vorne' : 'hinten'} gesucht`, 5000);
     },
   });
+  // Pfeile gezogen, Scheibe wieder leer (eigene Kamera oder Kamera-Handy)
+  function boardCleared() {
+    if (mode === 'test') { testHits = []; renderTestHits(); return; }
+    if (mode === 'learn') { learnCleared(); return; }
+    if (!game || game.finished || !myTurn()) return;
+    if (game.turn.darts.length === 0) return;
+    if (settings.autoNext) act.next();
+    else toast('Scheibe frei – „Weiter" drücken');
+  }
+  window.DS.boardCleared = boardCleared;
+  // „Pfeil von Hand eingetragen“ usw.: auch das Kamera-Handy muss das aktuelle Bild als neue Grundlage nehmen
+  { const reb = detector.rebaseline.bind(detector); detector.rebaseline = (...a) => { const r = reb(...a); if (window.DS.remoteCam && mode !== 'rcam' && mode !== 'cam2') window.DS.remoteCam.rebaseline(); return r; }; }
   // Erkannter (ggf. mit der 2. Kamera verrechneter) Pfeil wird gezählt
   function acceptDart(d, info) {
     if (!info && Number.isFinite(d.x)) { const p = detector.toImage(d.x, d.y); if (p) info = { u: p[0], v: p[1] }; }
@@ -1029,7 +1055,7 @@
       // ältere Kalibrierung: beim Start auf jeden Fall frisch nachmessen; gelernte Spitzen-Korrektur galt für die
       // alte Erkennung (die den Spitzen-Zylinder nicht berücksichtigte) -> zurücksetzen
       calFromOld = c.v !== 2;
-      detector.tipBias = calFromOld ? 0 : c.bias || 0;
+      detector.tipBias = calFromOld ? 0 : Math.max(-4, Math.min(4, c.bias || 0));
       detector.userOriented = !!c.user; // 20 wurde vom Nutzer selbst angetippt
       detector.setCalibration(c.pts);
       return;
@@ -1039,8 +1065,13 @@
   })();
   detector.importField(LS.get('ds.field', null));
 
+  // Laptop mit Kamera-Handy: Phase und Aufnahme an das Handy weitergeben
   function syncDetector() {
-    if (mode === 'cam2') return; // die 2. Kamera steuert das Haupt-Handy
+    syncDetectorLocal();
+    if (window.DS.remoteCam && mode !== 'cam2' && mode !== 'rcam') window.DS.remoteCam.sync(lastTurnKey, detector.phase);
+  }
+  function syncDetectorLocal() {
+    if (mode === 'cam2' || mode === 'rcam') return; // Zusatz-Kameras werden vom Haupt-Gerät gesteuert
     if (mode === 'test') { if (detector.phase !== 'throw') detector.startTurn(); return; }
     if (mode === 'learn') {
       if (!lsess || lsess.st.finished) { detector.phase = 'idle'; return; }
@@ -1063,6 +1094,12 @@
   let lastStatusText = '';
   function setCamStatus(s) {
     if (s != null) lastStatusText = s;
+    const rc = window.DS.remoteCam;
+    if (rc && rc.active() && !stream && mode !== 'rcam' && mode !== 'cam2') {
+      $('#cam-status').textContent = '📱 Kamera-Handy: ' + (rc.text || 'verbunden') + (s && /Bot|dran|Pausiert/.test(s) ? ' · ' + s : '');
+      $('#cam-dot').className = 'dot ' + (rc.ready ? (detector.phase === 'throw' ? 'live' : 'wait') : 'lost');
+      return;
+    }
     const q = detector.quality != null && detector.H && !detector.lost ? (detector.quality > 0.2 ? ' · Scheibe ✓' : ' · Scheibe schlecht sichtbar – Licht/Zoom prüfen') : '';
     $('#cam-status').textContent = !stream ? 'Kamera aus' : calib ? 'Kalibrierung …' : !detector.H ? 'Bitte kalibrieren' : lastStatusText + q;
     const dot = $('#cam-dot');
@@ -2299,22 +2336,30 @@
   const shot = document.createElement('canvas');
   let myTurnEnd = 0, pendingDart = null, lastShot = 0;
   function wantFrames() {
-    if (!stream || !canvas.width) return false;
+    const rc = window.DS.remoteCam;
+    if (!(stream && canvas.width) && !(rc && rc.active() && rc.frameFresh())) return false;
     if ((window.DS.linkCount || 0) > 0) return true;
     if (mode !== 'online' || !room || !game) return false;
     if (myTurn() && !game.finished) { myTurnEnd = Date.now(); return true; }
     return Date.now() - myTurnEnd < 4000; // kurz nach der Aufnahme: Pfeile stecken noch, Gegner kann prüfen
   }
-  function sendFrame() {
-    if (!wantFrames()) return;
-    const w = 400, h = Math.round((w * canvas.height) / canvas.width);
+  // Kamerabild (gleicher Ausschnitt wie am Handy) + Raster/Treffer-Ebene darüber als JPEG
+  function snapshot(w = 400, q = 0.6) {
+    if (!stream || !canvas.width) return null;
+    const h = Math.round((w * canvas.height) / canvas.width);
     if (shot.width !== w || shot.height !== h) { shot.width = w; shot.height = h; }
-    // Kamerabild (gleicher Ausschnitt wie am Handy) + Raster/Treffer-Ebene darüber
     const sc = shot.getContext('2d'), v = detector.view, vw = video.videoWidth, vh = video.videoHeight;
     if (vw) sc.drawImage(video, v.x * vw, v.y * vh, v.w * vw, v.h * vh, 0, 0, w, h);
     sc.drawImage(canvas, 0, 0, w, h);
-    let img;
-    try { img = shot.toDataURL('image/jpeg', 0.6); } catch (_) { return; }
+    try { return shot.toDataURL('image/jpeg', q); } catch (_) { return null; }
+  }
+  window.DS.snapshot = snapshot;
+  function sendFrame() {
+    if (!wantFrames()) return;
+    // Laptop ohne eigene Kamera: das Bild vom Kamera-Handy weitergeben
+    const rc = window.DS.remoteCam;
+    const img = stream ? snapshot() : rc && rc.frameFresh() ? rc.frame : null;
+    if (!img) return;
     send({ t: 'frame', img, dart: pendingDart }, true);
     pendingDart = null;
     lastShot = Date.now();
@@ -2534,6 +2579,7 @@
   window.DS.detector = detector;
   window.DS.setMode = (m) => { mode = m; };
   window.DS.isStreaming = () => !!stream;
+  window.DS.setCamStatus = (t) => setCamStatus(t);
 
   // ---------- Start ----------
   updateTouch();

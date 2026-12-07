@@ -39,6 +39,13 @@ Dazu Statistik (Heatmap, Felder, Average, Doppelquote …), Konten per Google od
 | `firestore.rules` | Sicherheitsregeln für die Datenbank (in Firebase einfügen) |
 | `test/` | `npm test`: Regeln, Erkennung, Pfeile ziehen, Online, Turniere, Kopplung, 2 Kameras, Anmeldung, Lernpfad, Sprachbefehle |
 
+## Neu in Version 2.7 – Am Laptop spielen
+
+- **Am Laptop/PC spielen, Handy ist nur die Kamera**: Handy → Geräte koppeln → „Dieses Handy ist die Kamera für den Laptop“ (zeigt einen Code, oder direkt `?kamera`). Laptop → dart-scan.com → Geräte koppeln → Code eingeben. Der Laptop ist dann eine ganz normale DartScan-App mit **allen** Funktionen (online, Turniere, Bot, Club, Lernpfad, Statistik, Konto); das Handy erkennt die Pfeile und schickt sie an den Laptop, dazu ein Livebild (auch für Online-Gegner). Der alte Modus „nur Bildschirm“ bleibt für Fernseher.
+- **Bot** realistischer: Anfänger Ø ca. 18, Hobby ~26, Vereinsspieler ~40, Profi ~60, Weltklasse ~88. Schwächere Stufen zielen aufs große Feld, verziehen öfter und treffen Doppel schlechter. Der Bot wirft ca. alle 2 Sekunden und wartet, bis die Ansage fertig ist.
+- **Ansage beim Spielerwechsel**: „Max ist dran“ (im Finishbereich mit Rest), „Der Bot ist dran“.
+- **Erkennung**: Das Lernen aus Korrekturen ist vorsichtiger (erst nach 6 gleichartigen Korrekturen, höchstens ±4 mm) und wird automatisch zurückgesetzt, wenn das Handy anders steht. Eine falsche Korrektur kann die Erkennung so nicht mehr dauerhaft verstellen.
+
 ## Neu in Version 2.6.1 – Melden & Sperren
 
 - **Spieler melden** (Schummeln, Kamera aus, falsche Pfeile, Beleidigung): direkt im laufenden Online-Spiel mit dem Knopf „🚩 Melden“ beim Live-Bild des Gegners, nach dem Spiel („Gegner melden“) und in jedem Spielerprofil („🚩 Melden“). Mit Grund, Beschreibung und Screenshot; im Spiel werden die letzten Kamerabilder und der Spielverlauf automatisch mitgeschickt.

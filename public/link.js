@@ -20,17 +20,19 @@
     $('#b-link-n').textContent = n ? n : '';
     $('#b-link').classList.toggle('on', n > 0);
     const cams = devices.filter((d) => d.role === 'cam2').length;
+    const rcams = devices.filter((d) => d.role === 'cam').length;
     $('#devices-tile-status').textContent = devices.length
-      ? [displays ? displays + ' Bildschirm' + (displays > 1 ? 'e' : '') : '', cams ? '2. Kamera' : ''].filter(Boolean).join(' · ') + ' gekoppelt'
-      : 'Fernseher/Laptop als Bildschirm · 2. Handy als Kamera';
+      ? [rcams ? 'Kamera-Handy' : '', displays ? displays + ' Bildschirm' + (displays > 1 ? 'e' : '') : '', cams ? 'Prüf-Kamera' : ''].filter(Boolean).join(' · ') + ' gekoppelt'
+      : 'Handy als Kamera für Laptop · Bildschirm · Prüf-Kamera';
+    remoteCamUI();
     if (devices.length) net.keep.add('link'); else net.keep.delete('link');
     renderDeviceLists();
   }
   function renderDeviceLists() {
     const html = devices.length ? devices.map((d) => {
-      const st = d.role === 'cam2' ? cam2State.get(d.code) : null;
-      const sub = !d.online ? 'getrennt – verbindet sich wieder' : d.role === 'cam2' ? (st && st.ready ? 'bereit, Scheibe erkannt ✓' : 'sucht die Scheibe …') : 'verbunden ✓';
-      return `<li><span><b>${d.role === 'cam2' ? 'Prüf-Kamera' : 'Bildschirm'}</b> <span class="muted small">${esc(sub)}</span></span><button type="button" class="btn ghost small-btn" data-unlink="${d.code}">Trennen</button></li>`;
+      const st = d.role === 'cam2' ? cam2State.get(d.code) : d.role === 'cam' ? rcam : null;
+      const sub = !d.online ? 'getrennt – verbindet sich wieder' : d.role === 'cam2' || d.role === 'cam' ? (st && st.ready ? 'bereit, Scheibe erkannt ✓' : 'sucht die Scheibe …') : 'verbunden ✓';
+      return `<li><span><b>${d.role === 'cam2' ? 'Prüf-Kamera' : d.role === 'cam' ? 'Kamera-Handy' : 'Bildschirm'}</b> <span class="muted small">${esc(sub)}</span></span><button type="button" class="btn ghost small-btn" data-unlink="${d.code}">Trennen</button></li>`;
     }).join('') : '';
     for (const sel of ['#dv-list', '#lk-list']) { const el = $(sel); if (el) el.innerHTML = html; }
   }
@@ -51,7 +53,8 @@
   }
   net.on('linkok', (m) => {
     if (m.ctlToken) { ctlToken = m.ctlToken; sessionStorage.setItem('ds.ctlToken', ctlToken); }
-    if (!m.resumed) { toast(m.role === 'cam2' ? 'Prüf-Kamera gekoppelt ✓ – sie schaut sich jeden Pfeil genau an' : 'Bildschirm gekoppelt ✓ – Spielstand erscheint dort'); window.Sound && window.Sound.ok(); }
+    if (!m.resumed) { toast(m.role === 'cam2' ? 'Prüf-Kamera gekoppelt ✓ – sie schaut sich jeden Pfeil genau an' : m.role === 'cam' ? 'Kamera-Handy gekoppelt ✓ – du spielst jetzt hier, das Handy zählt die Pfeile' : 'Bildschirm gekoppelt ✓ – Spielstand erscheint dort'); window.Sound && window.Sound.ok(); }
+    if (m.role === 'cam') setTimeout(() => rcamSync(true), 300);
     $('#dv-code').value = ''; $('#lk-code').value = '';
     pushState(true);
   });
@@ -63,7 +66,7 @@
   net.on('reconnected', () => { resume(); });
   function resume() {
     if (role === 'main' && ctlToken) net.send({ t: 'linkresume', token: ctlToken });
-    if ((role === 'display' || role === 'cam2') && devToken) net.send({ t: 'linkresume', token: devToken });
+    if ((role === 'display' || role === 'cam2' || role === 'cam') && devToken) net.send({ t: 'linkresume', token: devToken });
   }
   $('#dv-join').onclick = () => join($('#dv-code').value);
   $('#lk-join').onclick = () => join($('#lk-code').value);
@@ -143,6 +146,67 @@
   // regelmäßig auffrischen (falls der Bildschirm neu lädt)
   setInterval(() => { if (DS.linkCount) { sayQueue = sayQueue.filter((s) => s.id > sayId - 4); pushState(false); } }, 2000);
 
+  // ---------- Kamera-Handy (Laptop/PC spielt, Handy filmt und erkennt) ----------
+  // Der Laptop ist das Haupt-Gerät mit ALLEN Funktionen (online, Bot, Turniere, Club, Lernen …). Das Handy steht an
+  // der Scheibe, erkennt die Pfeile und schickt sie hierher; der Laptop sagt dem Handy, wann geworfen wird.
+  const rcam = { ready: false, text: '', frame: null, frameAt: 0, ctl: { key: null, phase: 'idle' }, sentAt: 0, sent: '' };
+  const rcamOnline = () => role === 'main' && devices.some((d) => d.role === 'cam' && d.online);
+  function rcamWantFrames() {
+    const scr = (document.querySelector('.screen:not(.hidden)') || {}).id || '';
+    return /game|learnplay|cam$/.test(scr) || (DS.mode === 'online' && !!DS.room);
+  }
+  function rcamSync(force) {
+    if (!rcamOnline()) return;
+    // immer den aktuellen Stand des Laptops nehmen (auch wenn irgendwo nur „Pause“ gesetzt wurde)
+    const ph = DS.detector.phase;
+    rcam.ctl = { key: DS.turnKey() || '', phase: ph === 'throw' || ph === 'pull' ? ph : 'idle' };
+    const msg = { t: 'camctl', key: String(rcam.ctl.key || ''), phase: rcam.ctl.phase, frames: rcamWantFrames() };
+    const sig = JSON.stringify(msg);
+    if (!force && sig === rcam.sent && Date.now() - rcam.sentAt < 3000) return;
+    rcam.sent = sig; rcam.sentAt = Date.now();
+    net.send(msg);
+  }
+  DS.remoteCam = {
+    active: rcamOnline,
+    get ready() { return rcam.ready; },
+    get text() { return rcam.text; },
+    get frame() { return rcam.frame; },
+    frameFresh: () => !!rcam.frame && Date.now() - rcam.frameAt < 3000,
+    sync() { rcamSync(false); },
+    rebaseline() { if (rcamOnline()) net.send({ t: 'camctl', key: String(rcam.ctl.key || ''), phase: rcam.ctl.phase, frames: rcamWantFrames(), cmd: 'rebase' }); },
+  };
+  setInterval(() => rcamSync(false), 500);
+  net.on('camdart', (m) => {
+    if (role !== 'main' || !m.dart) return;
+    if (String(m.key) !== String(DS.turnKey() || '')) return; // gehört zu einer schon beendeten Aufnahme
+    DS.acceptDart(m.dart, null);
+    if (rcam.frame) { /* Treffer-Markierung kommt mit dem nächsten Bild */ }
+  });
+  net.on('camclear', (m) => { if (role === 'main' && String(m.key) === String(DS.turnKey() || '') && DS.boardCleared) DS.boardCleared(); });
+  net.on('camstate', (m) => {
+    if (role !== 'main') return;
+    const was = rcam.ready;
+    rcam.ready = !!m.ready; rcam.text = m.text || '';
+    if (was !== rcam.ready) renderDeviceLists();
+    remoteCamUI();
+  });
+  net.on('camframe', (m) => {
+    if (role !== 'main') return;
+    rcam.frame = m.img; rcam.frameAt = Date.now();
+    const im = $('#rcam-view');
+    if (im && !im.classList.contains('hidden')) im.src = m.img;
+  });
+  // Laptop-Ansicht: statt der eigenen Kamera das Bild vom Kamera-Handy zeigen
+  function remoteCamUI() {
+    const on = rcamOnline() && !(DS.isStreaming && DS.isStreaming());
+    const panel = $('#cam-panel');
+    if (panel) panel.classList.toggle('remote', on);
+    const im = $('#rcam-view');
+    if (im) { im.classList.toggle('hidden', !on); if (on && rcam.frame && im.src !== rcam.frame) im.src = rcam.frame; }
+    if (on && DS.setCamStatus) DS.setCamStatus();
+  }
+  setInterval(remoteCamUI, 2000);
+
   // ---------- Prüf-Kameras (2., 3. … Handy) ----------
   // Nur das Haupt-Handy zählt Pfeile. Zu jedem erkannten Pfeil schickt es die Stelle an die Prüf-Kameras; die
   // schauen in voller Auflösung genau dort hin und antworten. Ihre Messungen werden mit der eigenen verrechnet –
@@ -210,18 +274,20 @@
     devToken = m.token; LS.set('ds.devToken.' + role, devToken);
     if (role === 'display') renderDisplayCode(m.code);
     if (role === 'cam2') { $('#c2-code').textContent = m.code; $('#c2-codebox').classList.remove('hidden'); cam2Status('Warte auf das Haupt-Handy …'); }
+    if (role === 'cam') { $('#c2-code').textContent = m.code; $('#c2-codebox').classList.remove('hidden'); cam2Status('Warte auf den Laptop …'); }
   });
   net.on('linked', (m) => {
     devToken = m.token; LS.set('ds.devToken.' + role, devToken);
     if (role === 'display') { disp.linked = true; renderDisplay(); }
     if (role === 'cam2') { $('#c2-codebox').classList.add('hidden'); cam2Status('Gekoppelt ✓ – zählt mit, sobald geworfen wird'); window.Sound && window.Sound.ok(); }
+    if (role === 'cam') { $('#c2-codebox').classList.add('hidden'); cam2Status('Mit dem Laptop gekoppelt ✓ – gespielt wird am Laptop, dieses Handy zählt die Pfeile'); window.Sound && window.Sound.ok(); }
   });
   net.on('unlinked', () => {
     LS.del('ds.devToken.' + role); devToken = null;
-    if (role !== 'main') { toast('Das Haupt-Handy hat die Verbindung getrennt.'); net.send({ t: 'linknew', role }); disp.linked = false; disp.state = null; renderDisplay(); }
+    if (role !== 'main') { toast(role === 'cam' ? 'Der Laptop hat die Verbindung getrennt.' : 'Das Haupt-Handy hat die Verbindung getrennt.'); net.send({ t: 'linknew', role }); disp.linked = false; disp.state = null; renderDisplay(); }
   });
   net.on('linkgone', () => { if (role !== 'main') { LS.del('ds.devToken.' + role); devToken = null; net.send({ t: 'linknew', role }); } });
-  net.on('ctloffline', () => { if (role === 'cam2') cam2Status('Haupt-Handy gerade nicht verbunden …'); if (role === 'display') { disp.offline = true; renderDisplay(); } });
+  net.on('ctloffline', () => { if (role === 'cam2') cam2Status('Haupt-Handy gerade nicht verbunden …'); if (role === 'cam') { cam2Status('Laptop gerade nicht verbunden …'); DS.detector.phase = 'idle'; } if (role === 'display') { disp.offline = true; renderDisplay(); } });
 
   // ---------- Bildschirm ----------
   const disp = { el: null, linked: false, state: null, img: null, lastSay: 0, sound: false, offline: false, sel: { start: null, doubleOut: null } };
@@ -455,6 +521,7 @@
   function cam2Status(t) { $('#c2-state').innerHTML = `<div class="tl-info">${esc(t)}</div>`; }
   async function openCam2() {
     DS.setMode('cam2');
+    camScreenTexts(false);
     DS.detector.procW = 1920; // Prüf-Kamera: volle Auflösung (wird bei langsamen Handys automatisch gesenkt)
     DS.show('cam2');
     startDevice('cam2');
@@ -503,10 +570,57 @@
     net.send({ t: 'cam2state', ready, q: ready ? (det.qualityInfo() || {}).mmPerPx : null });
   }, 2500);
   $('#c2-stop').onclick = () => {
-    net.send({ t: 'unlink' }); LS.del('ds.devToken.cam2');
+    net.send({ t: 'unlink' }); LS.del('ds.devToken.cam2'); LS.del('ds.devToken.cam');
     location.href = location.pathname;
   };
 
+  // ---------- Dieses Handy ist die Kamera für einen Laptop/PC ----------
+  function camScreenTexts(isR) {
+    $('#c2-title').textContent = isR ? 'Kamera für den Laptop' : 'Prüf-Kamera';
+    $('#c2-hint').textContent = isR ? 'Am Laptop: dart-scan.com öffnen → Geräte koppeln → diesen Code eingeben' : 'Haupt-Handy: Start → Geräte koppeln → Code eingeben';
+    $('#c2-about').classList.toggle('hidden', isR);
+    $('#c2-about-r').classList.toggle('hidden', !isR);
+  }
+  async function openRcam() {
+    DS.setMode('rcam');
+    camScreenTexts(true);
+    DS.show('cam2');
+    startDevice('cam');
+    await DS.camOn();
+    DS.detector.phase = 'idle';
+  }
+  let rkey = null, rframes = false, rframeAt = 0;
+  net.on('camctl', (m) => {
+    if (role !== 'cam') return;
+    const det = DS.detector;
+    if (m.key !== rkey) { rkey = m.key; if (det.H) det.startTurn(); }
+    det.phase = m.phase === 'throw' ? 'throw' : m.phase === 'pull' ? 'pull' : 'idle';
+    if (m.cmd === 'rebase' && det.H) det.rebaseline();
+    rframes = !!m.frames;
+  });
+  DS.rcamDart = (d) => {
+    if (role !== 'cam') return;
+    net.send({ t: 'camdart', key: rkey, dart: { seg: d.seg, mult: d.mult, x: d.x, y: d.y, bdir: d.bdir || null, unsure: !!d.unsure } });
+    rframeAt = 0; // gleich ein Bild mit Treffer-Markierung schicken
+  };
+  DS.rcamCleared = () => { if (role === 'cam') net.send({ t: 'camclear', key: rkey }); };
+  setInterval(() => {
+    if (role !== 'cam') return;
+    const det = DS.detector;
+    const ready = !!(det.H && !det.lost && DS.isStreaming());
+    const text = !DS.isStreaming() ? 'Kamera am Handy ist aus' : !det.H ? 'sucht die Scheibe …' : det.lost ? 'Scheibe nicht sichtbar' : det.phase === 'throw' ? 'bereit – wirf!' : det.phase === 'pull' ? 'Pfeile ziehen' : 'bereit ✓';
+    net.send({ t: 'camstate', ready, text, q: ready ? (det.qualityInfo() || {}).mmPerPx : null });
+  }, 1500);
+  // Livebild für den Laptop (und über den Laptop für Online-Gegner): ca. 2 Bilder pro Sekunde, nur wenn gewünscht
+  setInterval(() => {
+    if (role !== 'cam' || !rframes || Date.now() - rframeAt < 450 || !DS.snapshot) return;
+    const img = DS.snapshot(480, 0.6);
+    if (!img || img.length > 190e3) return;
+    rframeAt = Date.now();
+    net.send({ t: 'camframe', img });
+  }, 150);
+
+  $('#dv-rcam').onclick = () => openRcam();
   $('#dv-display').onclick = () => openDisplay();
   $('#dv-cam2').onclick = () => openCam2();
 
@@ -518,6 +632,7 @@
     openDisplay();
   }
   else if (p.has('kamera2')) { history.replaceState(null, '', location.pathname); openCam2(); }
+  else if (p.has('kamera')) { history.replaceState(null, '', location.pathname); openRcam(); }
   else if (p.get('koppeln')) {
     const code = p.get('koppeln');
     history.replaceState(null, '', location.pathname);

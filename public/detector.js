@@ -365,6 +365,8 @@
       const R = this.boardRefSensor();
       const F0 = this.field;
       if (F0 && F0.ref && Math.hypot(R.cx - F0.ref.cx, R.cy - F0.ref.cy) < 0.04 && Math.abs(R.r / F0.ref.r - 1) < 0.08) return;
+      // Kamera steht woanders: gelernte Pfeilrichtung UND gelernte Spitzen-Korrektur gelten nicht mehr
+      if (F0 && (this.tipBias || 0) !== 0) { this.tipBias = 0; this.biasSamples = []; this.cb.onBias && this.cb.onBias(0, true); }
       this.field = { obs: [], fit: null, conflicts: 0, ref: R };
     }
     exportField() { return this.field ? { obs: this.field.obs, ref: this.field.ref } : null; }
@@ -1942,11 +1944,13 @@
       const S = (this.biasSamples || (this.biasSamples = []));
       S.push(along);
       if (S.length > 12) S.shift();
-      if (S.length >= 4) {
+      // erst nach 6 gleichartigen Korrekturen nachstellen, höchstens ±4 mm (eine falsche Korrektur von Hand
+      // darf die Erkennung nie dauerhaft verstellen)
+      if (S.length >= 6) {
         const sorted = S.slice().sort((a, b) => a - b), med = sorted[sorted.length >> 1];
         const same = S.filter((v) => Math.sign(v) === Math.sign(med)).length / S.length;
-        if (Math.abs(med) > 0.8 && same >= 0.7) {
-          this.tipBias = Math.max(-8, Math.min(8, (this.tipBias || 0) + 0.7 * med));
+        if (Math.abs(med) > 0.8 && same >= 0.8) {
+          this.tipBias = Math.max(-4, Math.min(4, (this.tipBias || 0) + 0.6 * med));
           this.biasSamples = [];
           this.cb.onBias && this.cb.onBias(this.tipBias);
         }

@@ -179,8 +179,8 @@ const ok = (c, m) => { assert(c, m); pass++; };
 
   // ---------- Bot ----------
   const avg = (lvl) => { let d = 0, k = 0; for (let i = 0; i < 120; i++) { const g = Game.create([{ id: 'b', name: 'B' }], { startScore: 501 }); let gg = 0; while (!g.finished && gg++ < 400) { Game.addDart(g, Bot.throwDart(g.turn.darts.reduce((r, x) => r - x.value, g.turn.startScore), 3 - g.turn.darts.length, true, lvl)); if (!g.finished && Game.turnComplete(g)) Game.next(g); } d += Game.stats(g, 0).darts; k++; } return (501 * k / d) * 3; };
-  const a1 = avg(1), a5 = avg(5);
-  ok(a1 > 20 && a1 < 42 && a5 > 85 && a5 < 112, `Bot-Stärken passen (Anfänger Ø ${a1.toFixed(0)}, Weltklasse Ø ${a5.toFixed(0)})`);
+  const a1 = avg(1), a2 = avg(2), a3 = avg(3), a5 = avg(5);
+  ok(a1 > 12 && a1 < 24 && a2 > a1 && a2 < 33 && a3 > a2 && a3 < 48 && a5 > 78 && a5 < 100, `Bot-Stärken passen (Anfänger Ø ${a1.toFixed(0)}, Hobby Ø ${a2.toFixed(0)}, Verein Ø ${a3.toFixed(0)}, Weltklasse Ø ${a5.toFixed(0)})`);
   ok(Bot.target(40, 3, true).mult === 2 && Bot.target(40, 3, true).seg === 20 && Bot.target(501, 3, true).seg === 20, 'Bot zielt sinnvoll (D20 bei 40, sonst T20)');
 
   // ---------- Schutz ----------
