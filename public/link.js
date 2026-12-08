@@ -290,6 +290,7 @@
   DS.fuse = {
     active: () => role === 'main' && readyCams().length > 0,
     main: (d, info) => {
+      if (soloDuplicate(d)) return;
       const q = d.rcam ? d.q : DS.detector.qualityInfo ? (DS.detector.qualityInfo() || {}).mmPerPx : null;
       const key = String(DS.turnKey() || '');
       const id = verifier.main({ ...d, q }, readyCams().length, key);
@@ -300,6 +301,63 @@
     },
     get stats() { return { ...fuseStats }; },
   };
+  // ---------- Pfeile, die nur das 2. Handy gesehen hat ----------
+  // Das 2. Handy meldet alle Pfeile, die es selbst erkannt hat. Der Laptop ordnet sie den gezählten Pfeilen zu
+  // (nächster Treffer innerhalb 30 mm). Bleibt einer übrig und hat die Hauptkamera ihn auch nach 1,8 s nicht
+  // gemeldet, wird er gezählt. Jeder Pfeil vom 2. Handy wird höchstens einmal verwendet – auch nach „Zurück“.
+  const c2lists = new Map(), c2done = new Set(), c2added = [];
+  const SOLO_AGE = 1800, PAIR_MM = 30;
+  net.on('cam2seen', (m) => {
+    if (role !== 'main' || !Array.isArray(m.list)) return;
+    c2lists.set(m.code, { key: String(m.key), list: m.list, q: m.q, at: Date.now() });
+    reconcileC2();
+  });
+  function reconcileC2() {
+    if (role !== 'main' || !DS.turnDarts || verifier.pending) return; // erst fertig prüfen
+    const key = String(DS.turnKey() || '');
+    const turn = DS.turnDarts();
+    if (!turn) return;
+    const t = Date.now();
+    for (const [code, e] of c2lists) {
+      if (e.key !== key || t - e.at > 15000) continue;
+      const cands = e.list.filter((s) => !c2done.has(key + ':' + code + ':' + s.sid));
+      if (!cands.length) continue;
+      const mains = turn.map((d, i) => ({ i, x: d.x, y: d.y, pos: Number.isFinite(d.x) && Number.isFinite(d.y), taken: false }));
+      // 1) nächstgelegene Paare bilden
+      const pairs = [];
+      for (const c of cands) for (const m of mains) if (m.pos) { const dd = Math.hypot(c.x - m.x, c.y - m.y); if (dd <= PAIR_MM) pairs.push([dd, c, m]); }
+      pairs.sort((a, b) => a[0] - b[0]);
+      const matched = new Set();
+      for (const [, c, m] of pairs) if (!matched.has(c) && !m.taken) { matched.add(c); m.taken = true; }
+      // 2) von Hand eingegebene Pfeile (ohne Position) nehmen die ältesten übrigen
+      const rest = cands.filter((c) => !matched.has(c)).sort((a, b) => b.age - a.age);
+      for (const m of mains) if (!m.pos && !m.taken && rest.length) { matched.add(rest.shift()); m.taken = true; }
+      for (const c of matched) c2done.add(key + ':' + code + ':' + c.sid);
+      // 3) übrig + alt genug = von der Hauptkamera verpasst → zählen
+      for (const c of rest) {
+        if (c.age + (t - e.at) < SOLO_AGE) continue;
+        if ((DS.turnDarts() || []).length >= 3) break;
+        c2done.add(key + ':' + code + ':' + c.sid);
+        const d = window.Board.score(c.x, c.y);
+        Object.assign(d, { x: c.x, y: c.y, auto: true, c2: true, bdir: c.bdir || undefined });
+        if (c.unsure) d.unsure = true;
+        c2added.push({ key, x: c.x, y: c.y, t });
+        if (c2added.length > 20) c2added.shift();
+        fuseStats.solo = (fuseStats.solo || 0) + 1;
+        DS.acceptDart(d, null);
+      }
+    }
+    if (c2done.size > 300) for (const k of [...c2done].slice(0, 150)) c2done.delete(k);
+  }
+  setInterval(reconcileC2, 300);
+  // Meldet die Hauptkamera einen Pfeil, den das 2. Handy schon allein beigesteuert hat → nicht doppelt zählen
+  function soloDuplicate(d) {
+    const key = String(DS.turnKey() || ''), t = Date.now();
+    const i = c2added.findIndex((a) => a.key === key && t - a.t < 8000 && Math.hypot(a.x - d.x, a.y - d.y) < 12);
+    if (i < 0) return false;
+    c2added.splice(i, 1);
+    return true;
+  }
   net.on('cam2state', (m) => { cam2State.set(m.code, { ready: m.ready, q: m.q, ts: Date.now() }); renderDeviceLists(); });
   net.on('cam2dart', (m) => {
     if (role !== 'main' || !Number.isInteger(m.id)) return;
@@ -596,14 +654,27 @@
     det.phase = m.phase === 'throw' ? 'throw' : m.phase === 'pull' ? 'pull' : 'idle';
   });
   // Eigene Erkennungen werden nur gemerkt (nicht gezählt!) und dienen als Antwort, wenn das Haupt-Handy fragt
-  let c2seen = [], c2checked = 0, c2claimed = [];
+  let c2seen = [], c2checked = 0, c2claimed = [], c2sid = 0, c2sentAt = 0, c2sentN = -1;
   DS.cam2Dart = (d) => {
     if (role !== 'cam2') return;
     // schon per gezieltem Nachsehen beantwortet? Dann ist es derselbe Pfeil – nicht nochmal als Antwort verwenden
     const used = c2claimed.some((c) => Date.now() - c.t < 8000 && Math.hypot(c.x - d.x, c.y - d.y) < 6);
-    c2seen.push({ x: d.x, y: d.y, bdir: d.bdir, unsure: !!d.unsure, t: Date.now(), used });
+    c2seen.push({ sid: ++c2sid, x: d.x, y: d.y, bdir: d.bdir, unsure: !!d.unsure, t: Date.now(), used });
     if (c2seen.length > 12) c2seen.shift();
+    sendSeen(true);
   };
+  // Alle selbst gesehenen Pfeile dieser Aufnahme an den Laptop melden. Hat die Hauptkamera einen davon verpasst,
+  // zählt der Laptop ihn trotzdem (ohne doppelt zu zählen).
+  function sendSeen(force) {
+    if (role !== 'cam2' || c2key == null) return;
+    const t = Date.now();
+    const list = c2seen.filter((s) => t - s.t < 20000).slice(-6);
+    if (!force && (!list.length || (list.length === c2sentN && t - c2sentAt < 700) || list.every((s) => t - s.t > 8000))) return;
+    c2sentAt = t; c2sentN = list.length;
+    const q = (DS.detector.qualityInfo() || {}).mmPerPx || null;
+    net.send({ t: 'cam2seen', key: c2key, q, list: list.map((s) => ({ sid: s.sid, x: s.x, y: s.y, bdir: s.bdir || null, unsure: s.unsure, age: t - s.t })) });
+  }
+  setInterval(() => sendSeen(false), 350);
   net.on('cam2check', (m) => {
     if (role !== 'cam2') return;
     const det = DS.detector;

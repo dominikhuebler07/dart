@@ -338,6 +338,7 @@
   // Korrektur eines automatisch erkannten Pfeils: daraus lernen + ins Erkennungsprotokoll.
   // Kam der Pfeil vom Kamera-Handy, lernt das Handy (dort sind Kalibrierung und Bilder) und schickt den Eintrag mit Bildern zurück.
   function learnCorrection(old, d) {
+    if (old.c2) return; // hat nur das 2. Handy gesehen – daraus kann die Hauptkamera nichts lernen
     if (old.rcam && window.DS.remoteCam && window.DS.remoteCam.active()) { window.DS.remoteCam.fix(old, d); return; }
     detector.learnFromCorrection(old, d);
     addReport(old, d);
@@ -528,7 +529,7 @@
   function chipHTML(d, i, clickable) {
     if (!d) return `<div class="chip">–</div>`;
     const cls = ['chip', 'filled', d.mult === 2 ? 'd' : d.mult === 3 ? 't' : '', d.void ? 'void' : ''].join(' ');
-    return `<div class="${cls}" data-i="${i}" ${clickable ? 'role="button" tabindex="0" title="Korrigieren"' : ''}>${B.label(d)}<small>${d.fused ? '2 Kameras' : d.auto ? 'Kamera' : 'von Hand'}</small></div>`;
+    return `<div class="${cls}" data-i="${i}" ${clickable ? 'role="button" tabindex="0" title="Korrigieren"' : ''}>${B.label(d)}<small>${d.c2 ? '2. Handy' : d.fused ? '2 Kameras' : d.auto ? 'Kamera' : 'von Hand'}</small></div>`;
   }
 
   function renderTurn() {
@@ -1061,6 +1062,12 @@
   }
   window.DS.acceptDart = acceptDart;
   window.DS.correctDart = (i, d) => correctDart(i, d, false);
+  // Pfeile der laufenden Aufnahme (null, wenn gerade nicht gezählt wird)
+  window.DS.turnDarts = () => {
+    if (mode === 'learn') return lsess && !lsess.st.finished ? lsess.cur : null;
+    if (mode === 'test' || !game || game.finished || !myTurn()) return null;
+    return game.turn.darts;
+  };
   window.DS.dartCount = () => (mode === 'learn' ? (lsess ? lsess.cur.length : 0) : game ? game.turn.darts.length : 0);
   // Prüf-Kamera hat genauer hingesehen und kommt auf ein anderes Feld: Pfeil still ersetzen (nur wenn er noch
   // unverändert in der laufenden Aufnahme steckt – eine Korrektur von Hand hat immer Vorrang)

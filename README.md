@@ -39,6 +39,11 @@ Dazu Statistik (Heatmap, Felder, Average, Doppelquote …), Konten per Google od
 | `firestore.rules` | Sicherheitsregeln für die Datenbank (in Firebase einfügen) |
 | `test/` | `npm test`: Regeln, Erkennung, Pfeile ziehen, Online, Turniere, Kopplung, 2 Kameras, Anmeldung, Lernpfad, Sprachbefehle |
 
+## Neu in Version 2.8.1 – Das 2. Handy zählt mit
+
+- Pfeile, die **nur das 2. Handy** sieht (z. B. weil sie für das 1. Handy verdeckt sind), werden jetzt auch gezählt. Das 2. Handy meldet alle Pfeile, die es selbst erkannt hat; der Laptop ordnet sie den schon gezählten Pfeilen zu. Bleibt einer übrig und hat das 1. Handy ihn nach 1,8 s nicht gemeldet, zählt er – im Feld steht dann „2. Handy“.
+- Nie doppelt: Meldet das 1. Handy denselben Pfeil später doch noch, wird er nicht nochmal gezählt. Nimmst du einen solchen Pfeil mit „Zurück“ weg, kommt er nicht wieder.
+
 ## Neu in Version 2.8 – Einfach koppeln, frühere Aufnahmen ändern
 
 - **Geräte koppeln ganz einfach**: vier Auswahlen – „Laptop / Computer“, „Fernseher“, „1. Handy als Kamera“, „2. Handy als Kamera“. Laptop bzw. Fernseher zeigen einen Code + QR-Code, die Handys geben ihn ein (oder scannen den QR-Code, dann wird automatisch 1. bzw. 2. Handy gewählt). Am Fernseher gehen jetzt **alle Funktionen** wie am Laptop (größere Schrift).

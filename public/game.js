@@ -23,6 +23,8 @@
     if (d && d.auto) out.auto = true;
     if (d && d.fused) out.fused = true; // mit 2. Kamera verrechnet
     if (d && d.rcam) out.rcam = true; // vom Kamera-Handy (Laptop-Modus)
+    if (d && d.c2) out.c2 = true; // nur das 2. Handy hat ihn gesehen
+    if (d && d.unsure) out.unsure = true;
     // Richtung des Pfeils (für das Lernen aus Korrekturen) und Bildausschnitt-Nummer (Erkennungsprotokoll)
     if (d && Array.isArray(d.bdir) && d.bdir.length === 2 && d.bdir.every(Number.isFinite)) out.bdir = [Math.round(d.bdir[0] * 1000) / 1000, Math.round(d.bdir[1] * 1000) / 1000];
     if (d && Number.isInteger(d.cid)) out.cid = d.cid;

@@ -164,6 +164,14 @@ function createLinks(opts = {}) {
         for (const L of devicesOf(ws, 'cam2')) send(L.device, { t: 'cam2check', id: m.id, key: m.key, x, y, bdir });
         return;
       }
+      case 'cam2seen': { // 2. Handy -> Laptop/Haupt-Handy: alle Pfeile, die es in dieser Aufnahme selbst gesehen hat
+        const L = ws.link;
+        if (!(L && L.role === 'cam2' && L.ctl) || !Array.isArray(m.list)) return;
+        const list = m.list.slice(0, 8).filter((d) => d && Number.isInteger(d.sid) && Number.isFinite(d.x) && Number.isFinite(d.y) && Math.abs(d.x) < 400 && Math.abs(d.y) < 400)
+          .map((d) => ({ sid: d.sid, x: d.x, y: d.y, age: Number.isFinite(d.age) ? Math.max(0, Math.min(60000, d.age)) : 0, unsure: !!d.unsure, bdir: Array.isArray(d.bdir) && d.bdir.length === 2 && d.bdir.every(Number.isFinite) ? d.bdir : null }));
+        send(L.ctl, { t: 'cam2seen', code: L.code, key: m.key, list, q: Number.isFinite(m.q) ? m.q : null });
+        return;
+      }
       case 'cam2dart': { // Prüf-Kamera -> Haupt-Handy: Antwort auf eine Prüfung (Messung oder null)
         const L = ws.link;
         if (!(L && L.role === 'cam2' && L.ctl) || !Number.isInteger(m.id)) return; // ohne Prüf-Nummer: alte Version, ignorieren
@@ -229,7 +237,7 @@ function createLinks(opts = {}) {
       }
     }
   }
-  const TYPES = new Set(['linknew', 'linkresume', 'linkjoin', 'linkhost', 'linkhostjoin', 'unlink', 'show', 'dispcmd', 'cam2ctl', 'cam2check', 'cam2dart', 'cam2state', 'camctl', 'camdart', 'camclear', 'camstate', 'camframe', 'camfix', 'camrep']);
+  const TYPES = new Set(['linknew', 'linkresume', 'linkjoin', 'linkhost', 'linkhostjoin', 'unlink', 'show', 'dispcmd', 'cam2ctl', 'cam2check', 'cam2dart', 'cam2seen', 'cam2state', 'camctl', 'camdart', 'camclear', 'camstate', 'camframe', 'camfix', 'camrep']);
 
   // Kamerabild des Haupt-Handys an seine Bildschirme
   function relay(ws, msg) {

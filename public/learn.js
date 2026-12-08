@@ -135,6 +135,7 @@
     if (d && Number.isFinite(d.x) && Number.isFinite(d.y)) { o.x = d.x; o.y = d.y; }
     if (d && d.auto) o.auto = true;
     if (d && d.rcam) o.rcam = true; // vom Kamera-Handy (Laptop-Modus)
+    if (d && d.c2) o.c2 = true; // nur das 2. Handy hat ihn gesehen
     if (d && Array.isArray(d.bdir)) o.bdir = d.bdir;
     if (d && Number.isInteger(d.cid)) o.cid = d.cid;
     return o;
