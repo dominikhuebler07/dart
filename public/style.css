@@ -1,3 +1,7 @@
+/* Schriften liegen auf dem eigenen Server (keine Verbindung zu Google Fonts – Datenschutz) */
+@font-face { font-family: 'Big Shoulders Display'; src: url('fonts/BigShoulders-Bold.woff') format('woff'); font-weight: 600 900; font-display: swap; }
+@font-face { font-family: 'Figtree'; src: url('fonts/Outfit-Regular.woff') format('woff'); font-weight: 300 500; font-display: swap; }
+@font-face { font-family: 'Figtree'; src: url('fonts/Outfit-Bold.woff') format('woff'); font-weight: 600 900; font-display: swap; }
 /* DartScan – "Sisal & Tungsten"
    Graphit wie ein Tungsten-Barrel, Sisal-Creme als Schrift, Rot/Grün direkt aus der Scheibe.
    Rot = aktiv / Doubles, Grün = Triples / Erfolg, Messing = Bestwerte. Schräge "Einblende-Platten" nur für das, was gerade zählt. */
@@ -904,3 +908,61 @@ body.tv { font-size: 125%; }
 .hrow .hsc { text-align: right; font-variant-numeric: tabular-nums; }
 .hrow .hsc.bust { color: var(--red); }
 #screen-devices .tile.sel { border-color: var(--brass); box-shadow: 0 0 0 1px var(--brass) inset; }
+
+/* ---------- Vor dem Online-Spiel ---------- */
+.pre-ov { position: fixed; inset: 0; z-index: 60; display: flex; align-items: center; justify-content: center; padding: 18px; background: radial-gradient(circle at 50% 35%, rgba(30,34,40,.96), rgba(8,9,11,.97)); backdrop-filter: blur(3px); }
+.pre-box { width: min(560px, 100%); text-align: center; }
+.pre-title { font-family: 'Big Shoulders Display', system-ui, sans-serif; font-weight: 900; font-size: clamp(34px, 9vw, 64px); letter-spacing: .02em; color: var(--brass); text-transform: uppercase; line-height: 1; }
+.pre-ov.found .pre-title { animation: preSlam .7s cubic-bezier(.2,1.6,.4,1) both; }
+@keyframes preSlam { 0% { transform: scale(2.6); opacity: 0; letter-spacing: .3em; } 60% { opacity: 1; } 100% { transform: scale(1); letter-spacing: .02em; } }
+.pre-vs { display: flex; align-items: center; justify-content: center; gap: 14px; margin: 22px 0 10px; }
+.pre-vs .pl { flex: 1 1 0; min-width: 0; padding: 12px 8px; border-radius: 14px; background: var(--surface); border: 1px solid var(--line); font-weight: 800; font-size: 18px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.pre-vs .pl.me { border-color: var(--brass); }
+.pre-vs .pl.start { box-shadow: 0 0 0 2px var(--green) inset, 0 0 24px rgba(31,138,76,.5); }
+.pre-vs .pl small { display: block; font-weight: 600; font-size: 12px; color: var(--muted, #9aa0a6); margin-top: 2px; }
+.pre-vs .vs { font-family: 'Big Shoulders Display', system-ui; font-weight: 900; font-size: 26px; color: var(--red); }
+.pre-ov.found .pre-vs .pl:first-child { animation: preL .6s .25s both ease-out; }
+.pre-ov.found .pre-vs .pl:last-child { animation: preR .6s .25s both ease-out; }
+.pre-ov.found .pre-vs .vs { animation: preSlam .5s .55s both; }
+@keyframes preL { from { transform: translateX(-60vw); opacity: 0; } to { transform: none; opacity: 1; } }
+@keyframes preR { from { transform: translateX(60vw); opacity: 0; } to { transform: none; opacity: 1; } }
+.pre-count { font-family: 'Big Shoulders Display', system-ui; font-weight: 900; font-size: clamp(64px, 20vw, 120px); line-height: 1; margin: 8px 0; font-variant-numeric: tabular-nums; }
+.pre-count.pulse { animation: prePulse .45s ease-out; }
+.pre-count.urgent { color: var(--red); }
+@keyframes prePulse { from { transform: scale(1.35); opacity: .4; } to { transform: scale(1); opacity: 1; } }
+.pre-text { font-size: 16px; margin: 6px 0 14px; }
+.pre-throws { display: grid; gap: 6px; margin: 8px 0 12px; }
+.pre-throws div { display: flex; justify-content: space-between; padding: 8px 12px; border-radius: 10px; background: var(--surface); border: 1px solid var(--line); }
+.pre-throws .ok { color: var(--green); font-weight: 700; }
+.pre-btns { display: flex; gap: 8px; justify-content: center; flex-wrap: wrap; }
+.pre-opp { margin-top: 12px; }
+.pre-opp img { width: 100%; max-height: 28vh; object-fit: contain; border-radius: 10px; background: #000; }
+.pre-opp small { display: block; color: var(--muted, #9aa0a6); }
+.bull-board { width: min(360px, 80vw); margin: 8px auto; cursor: crosshair; touch-action: manipulation; }
+.bull-board svg { width: 100%; height: auto; display: block; border-radius: 50%; }
+.center-row { justify-content: center; gap: 8px; }
+
+/* ---------- Gewonnen! ---------- */
+.win-fx { position: fixed; inset: 0; z-index: 70; display: flex; align-items: center; justify-content: center; overflow: hidden; background: radial-gradient(circle at 50% 45%, rgba(40,32,10,.88), rgba(5,5,6,.95)); cursor: pointer; }
+.win-fx canvas { position: absolute; inset: 0; width: 100%; height: 100%; }
+.win-burst { position: absolute; width: 160vmax; height: 160vmax; background: repeating-conic-gradient(rgba(232,193,90,.16) 0 9deg, transparent 9deg 18deg); animation: winSpin 9s linear infinite, winFade .8s ease-out both; }
+@keyframes winSpin { to { transform: rotate(360deg); } }
+@keyframes winFade { from { opacity: 0; transform: scale(.3); } }
+.win-center { position: relative; text-align: center; }
+.win-board { width: min(46vw, 220px); height: auto; filter: drop-shadow(0 0 30px rgba(232,193,90,.6)); animation: winBoard 1.1s cubic-bezier(.2,1.5,.4,1) both; }
+@keyframes winBoard { from { transform: scale(0) rotate(-200deg); } to { transform: scale(1) rotate(0); } }
+.win-big { font-family: 'Big Shoulders Display', system-ui, sans-serif; font-weight: 900; font-size: clamp(48px, 14vw, 110px); line-height: .95; margin-top: 14px; color: #f6d77a; text-shadow: 0 4px 0 #8a6414, 0 0 40px rgba(246,215,122,.55); animation: preSlam .8s .35s cubic-bezier(.2,1.6,.4,1) both; }
+.win-name { font-size: clamp(20px, 5vw, 32px); font-weight: 800; margin-top: 8px; animation: winUp .6s .9s both ease-out; }
+@keyframes winUp { from { transform: translateY(30px); opacity: 0; } to { transform: none; opacity: 1; } }
+@media (prefers-reduced-motion: reduce) { .win-burst, .win-board, .win-big, .win-name, .pre-title, .pre-vs * { animation: none !important; } }
+
+/* Vorbereiten / Ausbullen: als Leiste unten, damit Kamera und Scheibe sichtbar bleiben */
+.pre-ov.prep, .pre-ov.bull { inset: auto 0 0 0; align-items: flex-end; padding: 0; background: none; backdrop-filter: none; pointer-events: none; }
+.pre-ov.prep .pre-box, .pre-ov.bull .pre-box { pointer-events: auto; width: 100%; max-width: 640px; margin: 0 auto; max-height: 62vh; overflow-y: auto; padding: 14px 16px calc(16px + env(safe-area-inset-bottom)); border-radius: 20px 20px 0 0; background: rgba(14,16,19,.96); border: 1px solid var(--line); border-bottom: 0; box-shadow: 0 -10px 40px rgba(0,0,0,.5); }
+.pre-ov.prep .pre-title, .pre-ov.bull .pre-title { font-size: clamp(26px, 7vw, 40px); }
+.pre-ov.prep .pre-count, .pre-ov.bull .pre-count { font-size: clamp(44px, 12vw, 72px); margin: 2px 0; }
+.pre-ov.prep .pre-vs, .pre-ov.bull .pre-vs { margin: 10px 0 4px; }
+.pre-ov.prep .pre-vs .pl, .pre-ov.bull .pre-vs .pl { padding: 6px; font-size: 15px; }
+.pre-ov.prep .pre-opp img, .pre-ov.bull .pre-opp img { max-height: 18vh; }
+.legal-links { margin: 4px 0; font-weight: 700; }
+.legal-links a { color: var(--brass); }

@@ -122,7 +122,7 @@ async function start() {
     // Anmelde-Ausweis für den Server (Online-Spiele, Turniere, Melden)
     api.getToken = async (force) => (auth.currentUser ? auth.currentUser.getIdToken(!!force) : null);
     api.saveLeaderboard = async (entry) => {
-      if (!api.user) return;
+      if (!api.user || !api.user.email) return; // Ranglisten nur für Konten mit E-Mail-Adresse
       try { await S.setDoc(S.doc(db, 'leaderboard', api.user.uid), { ...entry, updatedAt: S.serverTimestamp() }); }
       catch (e) { throw new Error(nice(e)); }
     };

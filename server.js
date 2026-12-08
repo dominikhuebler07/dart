@@ -50,6 +50,10 @@ app.use(express.static(PUB, {
   extensions: ['html'],
   setHeaders(res, p) { if (/\.(js|css|html|json)$/.test(p)) res.set('Cache-Control', 'no-cache'); },
 }));
+// kurze Adressen für die Rechtstexte
+app.get('/impressum', (_req, res) => res.redirect(301, '/rechtliches#impressum'));
+app.get('/datenschutz', (_req, res) => res.redirect(301, '/rechtliches#datenschutz'));
+app.get(['/nutzungsbedingungen', '/agb'], (_req, res) => res.redirect(301, '/rechtliches#nutzungsbedingungen'));
 app.get('/health', (_req, res) => res.json({ ok: true }));
 
 // ---------- Natürliche Stimme (optional): Google Cloud Text-to-Speech ----------
@@ -117,6 +121,8 @@ auth.setBanCheck((uid) => moderation.banMessage(uid));
 const social = createSocial({ store, notifyBug: (b, img) => reports.notifyBug(b, img), isBanned: (uid) => moderation.isBanned(uid), onProfileReport: (u, m) => moderation.fromProfile(u, m) });
 const links = createLinks();
 const { rooms, tourns, handle, detach, sweep, tick, weeklyLive } = createRooms({
+  bullOff: process.env.BULL_OFF !== '0', // online: „Gegner gefunden“ → 15 s vorbereiten → ausbullen
+  ...(process.env.PREP_MS ? { prepMs: Number(process.env.PREP_MS) } : {}), // nur für Tests
   onReport: (r) => moderation.fromGame(r),
   relayToLinks: (ws, msg) => links.relay(ws, msg),
   onQuickResult: (w, l, tag) => social.rate(w, l, tag),
@@ -167,7 +173,7 @@ wss.on('connection', (ws, req) => {
         // Anmeldung prüfen (Firebase-ID-Token). Danach weiß der Server sicher, welches Konto spielt.
         try {
           const u = await auth.verify(m.token);
-          ws.user = { uid: u.uid, name: String(m.name || u.name || '').replace(/[<>]/g, '').slice(0, 24) };
+          ws.user = { uid: u.uid, name: String(m.name || u.name || '').replace(/[<>]/g, '').slice(0, 24), email: u.email || '' };
           ws.send(JSON.stringify({ t: 'authok', uid: u.uid }));
         } catch (e) {
           ws.user = null;

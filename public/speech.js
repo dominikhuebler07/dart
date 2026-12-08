@@ -236,6 +236,10 @@
     bust: () => sfx((c, t) => { note(c, t, 311, 0.22, 0.16, 'sawtooth'); note(c, t + 0.18, 233, 0.4, 0.14, 'sawtooth'); }),
     // Spiel gewonnen
     win: () => sfx((c, t) => { [523, 659, 784, 659, 784, 1047].forEach((f, i) => note(c, t + i * 0.12, f, i === 5 ? 0.9 : 0.2, 0.15)); burst(c, t + 0.6, { dur: 0.9, freq: 7000, type: 'highpass', vol: 0.08 }); }),
+    // Gegner gefunden: kurzer Aufschwung
+    found: () => sfx((c, t) => { burst(c, t, { dur: 0.35, freq: 400, sweep: 3200, q: 0.7, vol: 0.14 }); [392, 523, 784].forEach((f, i) => note(c, t + 0.2 + i * 0.08, f, 0.3, 0.13)); }),
+    // Countdown-Tick (letzte Sekunden) und Start
+    tick: (hi) => sfx((c, t) => note(c, t, hi ? 1175 : 880, hi ? 0.35 : 0.09, 0.12, 'sine')),
     // nächster Spieler / weiter
     turn: () => sfx((c, t) => burst(c, t, { dur: 0.22, freq: 600, sweep: 2400, q: 0.7, vol: 0.12 })),
     // Knopf gedrückt (leise)

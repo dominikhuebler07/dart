@@ -316,6 +316,7 @@
           <div class="sb-tip hidden" id="st-tip"></div>
         </div>
         <p class="muted small">${boardMode === 'heat' ? `Die letzten ${stats.hits.length / 2} von der Kamera erkannten Treffer. Je heller, desto öfter.` : 'Jedes Feld eingefärbt nach Häufigkeit. Tippe auf ein Feld für Details.'}</p>
+        ${boardMode === 'heat' && !forDisplay && stats.hits.length ? '<button type="button" class="btn ghost small-btn" id="st-heat-clear">Heatmap leeren</button>' : ''}
       </section>
 
       <section class="panel">
@@ -392,6 +393,15 @@
       const b = e.target.closest('button[data-m]');
       if (!b) return;
       boardMode = b.dataset.m; LS.set('ds.statsBoard', boardMode); renderStats();
+    };
+    const hc = $('#st-heat-clear');
+    if (hc) hc.onclick = () => {
+      // zweimal tippen: erst nachfragen, dann leeren (die übrige Statistik bleibt)
+      if (!hc.dataset.sure) { hc.dataset.sure = '1'; hc.textContent = 'Wirklich leeren? Nochmal tippen'; hc.classList.add('danger-text'); setTimeout(() => { if (hc.isConnected) { delete hc.dataset.sure; hc.textContent = 'Heatmap leeren'; hc.classList.remove('danger-text'); } }, 4000); return; }
+      stats.hits = []; stats.updated = Date.now();
+      save();
+      DS.toast('Heatmap geleert – die übrige Statistik bleibt erhalten');
+      renderStats();
     };
     if (boardMode === 'heat') requestAnimationFrame(() => drawHeat($('#st-heat')));
     else {
@@ -504,6 +514,7 @@
             <button class="link" id="pf-switch">${authMode === 'signup' ? 'Schon ein Konto? Anmelden' : 'Noch kein Konto? Konto erstellen'}</button>
             ${authMode === 'login' ? '<button class="link" id="pf-reset">Passwort vergessen</button>' : ''}
           </div>
+          <p class="muted small legal-note">Mit der Anmeldung akzeptierst du die <a href="/rechtliches#nutzungsbedingungen" target="_blank" rel="noopener">Nutzungsbedingungen</a>. Infos zu deinen Daten: <a href="/rechtliches#datenschutz" target="_blank" rel="noopener">Datenschutzerklärung</a>.</p>
         </section>
         ${stats.darts ? `<p class="muted small center">${stats.darts} Pfeile auf diesem Gerät werden beim Anmelden in dein Konto übernommen.</p>` : ''}
         ${settingsBtn}`;

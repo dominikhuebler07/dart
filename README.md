@@ -39,6 +39,18 @@ Dazu Statistik (Heatmap, Felder, Average, Doppelquote …), Konten per Google od
 | `firestore.rules` | Sicherheitsregeln für die Datenbank (in Firebase einfügen) |
 | `test/` | `npm test`: Regeln, Erkennung, Pfeile ziehen, Online, Turniere, Kopplung, 2 Kameras, Anmeldung, Lernpfad, Sprachbefehle |
 
+## Neu in Version 2.9 – Ausbullen, Gewinnanimation, Rechtliches
+
+- **Online: „Gegner gefunden“** als Animation, danach **15 Sekunden Vorbereitung** (Countdown) und dann **Ausbullen**: Jeder wirft einen Pfeil aufs Bull, wer näher an der Mitte ist, fängt an. Würfe des Gegners werden erst gezeigt, wenn beide geworfen haben; beide im Bullseye = nochmal. Wer nicht wirft (60 s), verliert das Ausbullen. Erkennung per Kamera (auch Laptop + Handy) oder „Von Hand eintragen“ (Stelle auf der Scheibe antippen).
+- Online-Zufallsgegner und Turniere: Ausbullen immer. **Freunde-Raum**: im Warteraum „Wer fängt an?“ → Ausbullen / Reihenfolge.
+- **Ansagen online**: „Du fängst an“ / „Dein Gegner fängt an“, danach bei jedem Wechsel „Du bist dran“ bzw. „Name ist dran“.
+- **Gewinnanimation** (Strahlen, Scheibe, „GAME SHOT!“, Konfetti) – lokal, gegen den Bot und online für den Sieger. Antippen überspringt.
+- **Ranglisten nur mit E-Mail-Konto** (Trophäen-Rangliste und Weltrangliste; Firestore-Regel prüft die E-Mail im Anmelde-Ausweis).
+- **Heatmap leeren** in der Statistik (zweimal tippen; die übrige Statistik bleibt).
+- **Rechtliches**: `/rechtliches` mit Impressum, Datenschutzerklärung und Nutzungsbedingungen (Links unten in den Einstellungen und beim Anmelden; Kurzadressen `/impressum`, `/datenschutz`, `/nutzungsbedingungen`).
+- Schriften liegen jetzt auf dem eigenen Server (`public/fonts`, SIL Open Font License) – keine Verbindung mehr zu Google Fonts.
+- Für Tests: `BULL_OFF=0` schaltet das Ausbullen am Server aus, `PREP_MS` verkürzt die Vorbereitung.
+
 ## Neu in Version 2.8.1 – Das 2. Handy zählt mit
 
 - Pfeile, die **nur das 2. Handy** sieht (z. B. weil sie für das 1. Handy verdeckt sind), werden jetzt auch gezählt. Das 2. Handy meldet alle Pfeile, die es selbst erkannt hat; der Laptop ordnet sie den schon gezählten Pfeilen zu. Bleibt einer übrig und hat das 1. Handy ihn nach 1,8 s nicht gemeldet, zählt er – im Feld steht dann „2. Handy“.

@@ -5,8 +5,8 @@
 const CSP = [
   "default-src 'self'",
   "script-src 'self' https://www.gstatic.com https://apis.google.com https://www.google.com https://*.firebaseapp.com",
-  "style-src 'self' 'unsafe-inline' https://fonts.googleapis.com",
-  "font-src 'self' data: https://fonts.gstatic.com",
+  "style-src 'self' 'unsafe-inline'",
+  "font-src 'self' data:",
   "img-src 'self' data: blob: https:",
   "media-src 'self' blob: data:",
   "connect-src 'self' wss: ws: https://*.googleapis.com https://*.firebaseio.com https://*.firebaseapp.com https://www.gstatic.com https://apis.google.com",

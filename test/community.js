@@ -67,7 +67,7 @@ const ok = (c, m) => { assert(c, m); pass++; };
   const bugs = [];
   const social = createSocial({ store, now: () => t, notifyBug: async (b) => bugs.push(b) });
   let n = 0;
-  const sock = (uid, name) => ({ readyState: 1, msgs: [], user: uid ? { uid, name } : null, id: ++n, send(x) { this.msgs.push(JSON.parse(x)); }, last(tp) { return [...this.msgs].reverse().find((m) => m.t === tp); } });
+  const sock = (uid, name) => ({ readyState: 1, msgs: [], user: uid ? { uid, name, email: uid + '@x.at' } : null, id: ++n, send(x) { this.msgs.push(JSON.parse(x)); }, last(tp) { return [...this.msgs].reverse().find((m) => m.t === tp); } });
   const A = sock('ua', 'Anna'), B = sock('ub', 'Ben'), C = sock('uc', 'Chris'), G = sock(null);
   for (const s of [A, B, C]) social.handle(s, { t: 'hello', device: 'dev' + s.id + 'xxxxxx' });
   social.handle(G, { t: 'hello', device: 'guestdevice123' });
@@ -136,7 +136,7 @@ const ok = (c, m) => { assert(c, m); pass++; };
   const R = createRooms({ now: () => t, later: (fn) => fn(), legPause: 0, startDelay: 0,
     onQuickResult: (w, l, tag) => social.rate(w, l, tag), trophiesOf: (u) => social.trophiesOf(u),
     weekly: { slot: () => social.weeklySlot(), allowed: (u) => social.isRegistered(u), onChampion: (id, p, k) => social.weeklyChampion(id, p, k) } });
-  const ws = (uid, name) => ({ readyState: 1, meta: {}, msgs: [], user: { uid, name }, send(x) { this.msgs.push(JSON.parse(x)); }, close() {}, last(tp) { return [...this.msgs].reverse().find((m) => m.t === tp); } });
+  const ws = (uid, name) => ({ readyState: 1, meta: {}, msgs: [], user: { uid, name, email: uid + '@x.at' }, send(x) { this.msgs.push(JSON.parse(x)); }, close() {}, last(tp) { return [...this.msgs].reverse().find((m) => m.t === tp); } });
   const wa = ws('ua', 'Anna'), wb = ws('ub', 'Ben'), wc = ws('uc', 'Chris');
   R.handle(wa, { t: 'tjoin', fmt: 'weekly' });
   ok(/Check-in/.test(wa.last('error').msg), 'Check-in erst 15 min vorher');

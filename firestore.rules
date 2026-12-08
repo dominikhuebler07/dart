@@ -17,6 +17,7 @@ service cloud.firestore {
       allow read: if true;
       allow delete: if request.auth != null && request.auth.uid == uid;
       allow create, update: if request.auth != null && request.auth.uid == uid
+        && request.auth.token.email is string && request.auth.token.email.size() > 3
         && !exists(/databases/$(database)/documents/bans/$(request.auth.uid))
         && request.resource.data.keys().hasOnly(['name', 'photo', 'avg', 'darts', 'games', 'wins', 't180', 'bestCheckout', 'bestAvg', 'rankAvg', 'updatedAt'])
         && (!('photo' in request.resource.data) || request.resource.data.photo == ''

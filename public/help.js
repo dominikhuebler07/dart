@@ -99,6 +99,7 @@
     ['Online & Turniere', `
       <ul>
         <li><b>Zufallsgegner</b>: DartScan sucht einen Gegner auf deinem Niveau. Verlassen zählt als Aufgabe.</li>
+        <li><b>Ausbullen</b>: Nach „Gegner gefunden“ hast du 15 Sekunden Zeit, dich bereit zu machen. Dann wirft jeder einen Pfeil aufs Bull – wer näher an der Mitte ist, fängt an (bei Gleichstand im Bullseye nochmal). Die Kamera erkennt den Pfeil, sonst „Von Hand eintragen“ und auf der Scheibe antippen. Bei Freunden kann der Host das Ausbullen im Warteraum ein- oder ausschalten.</li>
         <li><b>Mit Freunden</b>: Raum erstellen, Code oder Link teilen. Der Host wählt den Modus.</li>
         <li>Während der Gegner wirft, siehst du sein Live-Bild. Verdächtiges kannst du <b>melden</b>.</li>
         <li><b>Turniere</b>: anmelden, warten bis es voll ist, dann K.-o.-Runden. Der <b>Turnierbaum</b> zeigt, gegen wen du als Nächstes spielst.</li>

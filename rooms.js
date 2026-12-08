@@ -25,6 +25,12 @@ function createRooms(opts = {}) {
   const START_DELAY = opts.startDelay != null ? opts.startDelay : 10e3;     // Countdown vor Turnierbeginn
   const OFFLINE_FORFEIT = opts.offlineForfeit != null ? opts.offlineForfeit : 75e3; // so lange offline = Aufgabe
   const TURN_TIMEOUT = opts.turnTimeout != null ? opts.turnTimeout : 150e3;  // so lange am Zug ohne Wurf = Aufgabe
+  // Vor dem Spiel (online): „Gegner gefunden“ → 15 s vorbereiten → Ausbullen (näher am Bull beginnt)
+  const BULL_OFF = !!opts.bullOff;
+  const FOUND_MS = opts.foundMs != null ? opts.foundMs : 3500;
+  const PREP_MS = opts.prepMs != null ? opts.prepMs : 15e3;
+  const BULL_MS = opts.bullMs != null ? opts.bullMs : 60e3;
+  const RESULT_MS = opts.resultMs != null ? opts.resultMs : 4500;
   const onReport = opts.onReport || (() => {});
   const relayToLinks = opts.relayToLinks || (() => {}); // gekoppelte Bildschirme des Absenders
   const onQuickResult = opts.onQuickResult || (() => null); // Trophäen: (winnerUid, loserUid, tag) -> Ergebnis
@@ -62,8 +68,96 @@ function createRooms(opts = {}) {
       game: room.game,
       forfeit: room.forfeit || null,
     };
+    if (room.pre) v.pre = preView(room);
     if (room.tourn) { v.tourn = room.tourn; v.matchId = room.matchId; v.legsToWin = room.legsToWin; }
     return v;
+  }
+
+  // ================= Vor dem Spiel: Gegner gefunden / Vorbereiten / Ausbullen =================
+  // room.pre = { phase: 'found'|'prep'|'bull'|'result', endsAt, round, throws: Map(pid -> {d, x, y, miss}), starter, tie }
+  function preView(room) {
+    const P = room.pre;
+    const showAll = P.phase === 'result' || P.tie; // Würfe erst zeigen, wenn alle geworfen haben
+    const throws = {};
+    for (const p of room.players) {
+      const t = P.throws.get(p.id);
+      throws[p.id] = !t ? null : showAll ? { d: t.d, x: t.x, y: t.y, miss: !!t.miss } : { done: true };
+    }
+    return { phase: P.phase, left: Math.max(0, P.endsAt - now()), round: P.round, throws, starter: P.starter || null, tie: !!P.tie, last: P.last || null };
+  }
+  function startPre(room, steps) {
+    clearTimeout(room.preTimer);
+    room.pre = { steps, i: 0, round: 1, throws: new Map(), starter: null, tie: false };
+    room.turnSince = now();
+    prePhase(room);
+  }
+  function prePhase(room) {
+    const P = room.pre;
+    if (!P) return;
+    const ph = P.steps[P.i];
+    if (!ph) return endPre(room);
+    P.phase = ph;
+    const ms = ph === 'found' ? FOUND_MS : ph === 'prep' ? PREP_MS : ph === 'bull' ? BULL_MS : RESULT_MS;
+    P.endsAt = now() + ms;
+    clearTimeout(room.preTimer);
+    const at = P.endsAt, rnd = P.round;
+    room.preTimer = later(() => { if (room.pre === P && P.phase === ph && P.endsAt === at && P.round === rnd) preTimeout(room); }, ms);
+    broadcast(room);
+  }
+  function preTimeout(room) {
+    const P = room.pre;
+    if (!P) return;
+    if (P.phase === 'bull') return resolveBull(room, true);
+    P.i++;
+    prePhase(room);
+  }
+  function endPre(room) {
+    clearTimeout(room.preTimer);
+    room.pre = null;
+    room.turnSince = now();
+    room.lastActive = now();
+    broadcast(room);
+  }
+  const BULL_R = 6.35; // Radius Bullseye in mm
+  function resolveBull(room, timeout) {
+    const P = room.pre, g = room.game;
+    const alive = room.players.filter((p) => !P.throws.has(p.id) && room.sockets.has(p.id));
+    if (!timeout && alive.length) return broadcast(room); // es fehlen noch Würfe
+    const list = room.players.map((p) => ({ id: p.id, d: P.throws.has(p.id) ? P.throws.get(p.id).d : Infinity })).sort((a, b) => a.d - b.d);
+    let starter;
+    if (!Number.isFinite(list[0].d)) starter = room.players[crypto.randomInt(room.players.length)].id; // keiner hat geworfen
+    else if (list.length > 1 && Number.isFinite(list[1].d) && (Math.abs(list[0].d - list[1].d) < 0.5 || (list[0].d <= BULL_R && list[1].d <= BULL_R))) {
+      // Gleichstand (z. B. beide im Bullseye): nochmal werfen
+      P.last = room.players.map((p) => ({ id: p.id, ...(P.throws.get(p.id) || { d: null }) }));
+      P.round++; P.throws = new Map(); P.tie = true;
+      return prePhase(room);
+    } else starter = list[0].id;
+    P.tie = false;
+    P.starter = starter;
+    const i = g.players.findIndex((p) => p.id === starter);
+    if (i >= 0 && !g.turn.darts.length && !g.players.some((p) => p.history.length)) { g.starter = i; g.current = i; g.turn.startScore = g.players[i].score; }
+    P.i = P.steps.indexOf('bull') + 1;
+    P.phase = 'result';
+    P.endsAt = now() + RESULT_MS;
+    clearTimeout(room.preTimer);
+    room.preTimer = later(() => { if (room.pre === P && P.phase === 'result') endPre(room); }, RESULT_MS);
+    broadcast(room);
+  }
+  function bullThrow(ws, room, id, m) {
+    const P = room.pre;
+    if (!P || P.phase !== 'bull') return send(ws, { t: 'error', msg: 'Gerade wird nicht ausgebullt.' });
+    if (P.throws.has(id)) return;
+    let t;
+    if (m.miss) t = { d: 999, miss: true };
+    else {
+      const x = Number(m.x), y = Number(m.y);
+      if (!Number.isFinite(x) || !Number.isFinite(y) || Math.abs(x) > 400 || Math.abs(y) > 400) return;
+      const d = Math.hypot(x, y);
+      t = d > 170 ? { d: 999, miss: true } : { d: Math.round(d * 10) / 10, x: Math.round(x * 10) / 10, y: Math.round(y * 10) / 10 };
+    }
+    P.throws.set(id, t);
+    room.lastActive = now();
+    resolveBull(room, false);
   }
 
   // Zufallsgegner: Ergebnis genau einmal pro Spiel werten (Trophäen)
@@ -182,7 +276,7 @@ function createRooms(opts = {}) {
     room.game = Game.create(room.players, { startScore, doubleOut: true });
     room.turnSince = now();
     for (const e of [opp, me]) attachQuiet(e.ws, room, e.pid);
-    broadcast(room);
+    if (BULL_OFF) startPre(room, ['found', 'prep', 'bull']); else broadcast(room);
   }
   function attachQuiet(ws, room, pid) {
     room.sockets.set(pid, ws);
@@ -326,6 +420,7 @@ function createRooms(opts = {}) {
     m.room = room.code; m.status = 'live';
     syncMatch(T, room);
     for (const pid of [m.a, m.b]) { const ws = T.sockets.get(pid); if (ws) attach(ws, room, pid); }
+    if (BULL_OFF) startPre(room, ['found', 'prep', 'bull']);
   }
 
   function findMatch(T, id) { for (const r of T.rounds) for (const m of r) if (m.id === id) return m; return null; }
@@ -605,15 +700,21 @@ function createRooms(opts = {}) {
     // gegen Fremde ist ein entschiedenes Spiel endgültig (Trophäen sind vergeben)
     if (room.kind === 'quick' && g && g.finished && ['dart', 'set', 'remove', 'next', 'undo', 'correct', 'fixhist'].includes(m.t)) return err('Das Spiel ist entschieden.');
 
+    if (room.pre && ['dart', 'set', 'remove', 'next', 'undo', 'correct', 'fixhist', 'rematch'].includes(m.t)) return err(room.pre.phase === 'bull' ? 'Erst wird ausgebullt.' : 'Das Spiel beginnt gleich.');
+
     switch (m.t) {
       case 'report':
         return report(ws, room, m);
+      case 'bull':
+        return bullThrow(ws, room, id, m);
       case 'start':
         if (room.kind !== 'friends') return;
         if (id !== room.hostId) return err('Nur der Host kann starten.');
         if (room.players.length < 1) return err('Keine Spieler.');
         room.game = Game.create(room.players, { startScore: m.startScore, doubleOut: m.doubleOut });
         room.forfeit = null; room.turnSince = now();
+        room.bullOpt = !!m.bull;
+        if (m.bull && room.players.length > 1) { room.lastActive = now(); return startPre(room, ['bull']); } // Ausbullen ist bei Freunden wählbar
         return changed();
       case 'dart':
         if (!isCurrent || room.forfeit) return err('Du bist nicht dran.');
@@ -678,6 +779,7 @@ function createRooms(opts = {}) {
         if (room.kind !== 'friends') return;
         if (id !== room.hostId) return err('Nur der Host.');
         room.game = null; room.forfeit = null;
+        clearTimeout(room.preTimer); room.pre = null;
         return changed();
     }
   }
@@ -699,6 +801,7 @@ function createRooms(opts = {}) {
         if (!room.sockets.has(p.id) && off && t - off > OFFLINE_FORFEIT) { forfeit(room, p.id, 'Verbindung weg'); break; }
       }
       if (!rooms.has(room.code) || room.forfeit || room.game.finished) continue;
+      if (room.pre) { if (t > room.pre.endsAt + 3000) preTimeout(room); continue; } // vor dem Spiel läuft keine Zug-Uhr
       const cur = room.game.players[room.game.current];
       if (cur && room.turnSince && t - room.turnSince > TURN_TIMEOUT) forfeit(room, cur.id, 'Zeit abgelaufen');
     }

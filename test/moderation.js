@@ -22,10 +22,10 @@ const tick = () => new Promise((r) => setTimeout(r, 5));
 
   // Anmeldung nach „hello“ (das war der Fehler „social.hello is not a function“)
   ok(typeof social.hello === 'function', 'hello ist erreichbar');
-  const sock = (uid, name) => ({ readyState: 1, meta: {}, msgs: [], user: uid ? { uid, name } : null, send(x) { this.msgs.push(JSON.parse(x)); }, close() {}, last(tp) { return [...this.msgs].reverse().find((m) => m.t === tp); } });
+  const sock = (uid, name) => ({ readyState: 1, meta: {}, msgs: [], user: uid ? { uid, name, email: uid + '@x.at' } : null, send(x) { this.msgs.push(JSON.parse(x)); }, close() {}, last(tp) { return [...this.msgs].reverse().find((m) => m.t === tp); } });
   const G = sock(null);
   social.handle(G, { t: 'hello', device: 'geraet-123456' });
-  G.user = { uid: 'ua', name: 'Anna' };
+  G.user = { uid: 'ua', name: 'Anna', email: 'ua@x.at' };
   social.hello(G, { device: 'geraet-123456' });
   ok(G.last('me') && G.last('me').me.name === 'Anna', 'Gast → Konto nach Anmeldung');
 
@@ -68,7 +68,7 @@ const tick = () => new Promise((r) => setTimeout(r, 5));
   ok((await mod.images(gr.id)).frames[0].img === frame, 'Kamerabilder abrufbar');
 
   // ---------- Sperren ----------
-  social.player('uc', 'Chris').trophies = 500;
+  Object.assign(social.player('uc', 'Chris'), { trophies: 500, mail: true });
   ok(social.trophyTop(10).some((p) => p.uid === 'uc'), 'vor der Sperre in der Trophäen-Rangliste');
   mod.ban('uc', { days: 7, reason: 'Schummeln', by: 'chef' });
   social.banned('uc');

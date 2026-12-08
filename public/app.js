@@ -63,6 +63,7 @@
 
   function show(name) {
     screen = name;
+    if (name !== 'game') { const ov = document.getElementById('pre-ov'); if (ov) ov.classList.add('hidden'); }
     $$('.screen').forEach((s) => s.classList.toggle('hidden', s.id !== 'screen-' + name));
     const slot = name === 'game' ? $('#cam-slot') : name === 'cam' ? $('#cam-slot-test') : name === 'learnplay' ? $('#cam-slot-learn') : name === 'cam2' ? $('#cam-slot-cam2') : null;
     const panel = $('#cam-panel');
@@ -107,7 +108,7 @@
   };
 
   // ---------- Spiel-Einstellungen (Modus / Finish) ----------
-  function renderGameSettings(el, editable) {
+  function renderGameSettings(el, editable, o = {}) {
     const seg = (k, opts) =>
       `<div class="seg" data-k="${k}">${opts
         .map(([v, l]) => `<button type="button" data-v="${v}" class="${String(settings[k]) === String(v) ? 'on' : ''}" ${editable ? '' : 'disabled'}>${l}</button>`)
@@ -115,14 +116,15 @@
     el.innerHTML =
       `<h3>Modus</h3>` + seg('startScore', [[301, '301'], [501, '501'], [701, '701']]) +
       `<h3>Finish</h3>` + seg('doubleOut', [[true, 'Double-Out'], [false, 'Single-Out']]) +
+      (o.bull ? `<h3>Wer fängt an?</h3>` + seg('bullOff', [[true, 'Ausbullen'], [false, 'Reihenfolge']]) + `<p class="muted small">${settings.bullOff !== false ? 'Jeder wirft einen Pfeil aufs Bull – wer näher an der Mitte ist, fängt an.' : 'Der Erste in der Spielerliste fängt an.'}</p>` : '') +
       (editable ? '' : `<p class="muted small">Der Host wählt den Modus.</p>`);
     el.onclick = (e) => {
       const b = e.target.closest('button[data-v]');
       if (!b || !editable) return;
       const k = b.parentElement.dataset.k;
-      settings[k] = k === 'doubleOut' ? b.dataset.v === 'true' : Number(b.dataset.v);
+      settings[k] = k === 'doubleOut' || k === 'bullOff' ? b.dataset.v === 'true' : Number(b.dataset.v);
       saveSettings();
-      renderGameSettings(el, editable);
+      renderGameSettings(el, editable, o);
     };
   }
 
@@ -384,7 +386,8 @@
   }
 
   const botTurn = () => !!(game && game.bots && !game.finished && game.bots[game.players[game.current].id]);
-  const myTurn = () => !!game && ((mode === 'local' && !botTurn()) || game.players[game.current].id === myId);
+  const inPre = () => mode === 'online' && !!room && !!room.pre; // vor dem Spiel (Gegner gefunden / vorbereiten / ausbullen)
+  const myTurn = () => !!game && !inPre() && ((mode === 'local' && !botTurn()) || game.players[game.current].id === myId);
   const canEdit = () => myTurn() || (mode === 'online' && room && room.hostId === myId);
   window.DS.canEdit = () => canEdit();
 
@@ -497,6 +500,7 @@
   // ---------- Anzeige ----------
   function update() {
     if (!game) return;
+    renderPre();
     renderScoreboard();
     renderTurn();
     renderHist();
@@ -625,7 +629,9 @@
   // Ansage + Aufblitzen neuer Pfeile
   let ann = null;
   function resetAnnounce() { ann = null; }
+  let annSkipFirst = false;
   function announce() {
+    if (inPre()) { ann = null; annSkipFirst = true; return; } // Beginner wird nach dem Ausbullen angesagt
     const t = game.turn;
     const cur = { id: game.turnId, n: t.darts.length };
     if (ann && ann.id === cur.id && cur.n === ann.n + 1) {
@@ -653,6 +659,8 @@
           if (total === 180) setTimeout(() => S.max(), 180); else if (total >= 100) setTimeout(() => S.good(total), 180);
         }
       }
+    } else if ((!ann || ann.id !== cur.id) && cur.n === 0 && !game.finished && annSkipFirst) {
+      annSkipFirst = false; // „Du fängst an“ kam schon beim Ausbullen
     } else if ((!ann || ann.id !== cur.id) && cur.n === 0 && !game.finished) {
       window.Sound && window.Sound.turn(); // nächster Spieler
       // Spielerwechsel ansagen: „Max ist dran“ (bei mehreren Spielern), im Finishbereich mit Rest
@@ -660,13 +668,116 @@
         const p = game.players[game.current];
         const isBot = game.bots && game.bots[p.id];
         const name = isBot ? 'Der Bot' : String(p.name || '').replace(/\s*·.*$/, '').trim() || 'Nächster Spieler';
-        const parts = [`${name} ist dran`];
+        const parts = [mode === 'online' && p.id === myId ? 'Du bist dran' : `${name} ist dran`];
         if (Game.checkout(p.score, 3, game.doubleOut)) parts.push('Rest ' + p.score);
         speak(parts);
       }
     }
     ann = cur;
   }
+
+  // ---------- Vor dem Online-Spiel: Gegner gefunden → 15 s vorbereiten → ausbullen ----------
+  let preSeen = null, bullSent = null, preLastSec = null;
+  const shortName = (p) => String((p && p.name) || '').replace(/\s*·.*$/, '').trim() || 'Spieler';
+  function renderPre() {
+    const ov = $('#pre-ov');
+    if (!inPre()) {
+      if (!ov.classList.contains('hidden')) ov.classList.add('hidden');
+      preSeen = null;
+      return;
+    }
+    const P = room.pre;
+    const sig = P.phase + ':' + P.round + ':' + (P.tie ? 1 : 0);
+    if (sig !== preSeen) { preSeen = sig; preStarted(P); }
+    ov.classList.remove('hidden');
+    ov.className = 'pre-ov ' + P.phase;
+    const me = room.players.find((p) => p.id === myId);
+    const others = room.players.filter((p) => p.id !== myId);
+    const pl = (p) => `<div class="pl ${p.id === myId ? 'me' : ''} ${P.starter === p.id ? 'start' : ''}">${esc(shortName(p))}${p.id === myId ? '<small>Du</small>' : ''}${P.phase === 'result' && P.throws[p.id] ? `<small>${bullTxt(P.throws[p.id])}</small>` : ''}</div>`;
+    $('#pre-vs').innerHTML = others.length === 1 && me ? pl(me) + '<div class="vs">VS</div>' + pl(others[0]) : room.players.map(pl).join('');
+    const startName = P.starter ? (P.starter === myId ? 'Du fängst an!' : `${esc(shortName(room.players.find((p) => p.id === P.starter)))} fängt an`) : '';
+    $('#pre-title').innerHTML = P.phase === 'found' ? 'Gegner gefunden!' : P.phase === 'prep' ? 'Mach dich bereit' : P.phase === 'bull' ? (P.tie ? 'Gleichstand – nochmal!' : 'Ausbullen!') : startName;
+    $('#pre-text').textContent = P.phase === 'found' ? '' : P.phase === 'prep' ? 'Kamera ausrichten, Pfeile bereitlegen. Danach wird ausgebullt: Wer näher am Bull ist, fängt an.'
+      : P.phase === 'bull' ? 'Wirf einen Pfeil möglichst nah an die Mitte (Bull). Die Kamera erkennt ihn – oder trag ihn von Hand ein.'
+        : 'Pfeil ziehen – gleich geht’s los.';
+    const myT = P.throws[myId];
+    const thrown = !!(myT && (myT.done || myT.d != null)) || bullSent === 'bull:' + room.code + ':' + P.round;
+    $('#pre-bull').classList.toggle('hidden', P.phase !== 'bull');
+    if (P.phase === 'bull') {
+      $('#pre-throws').innerHTML = room.players.map((p) => { const t = P.throws[p.id]; const done = t && (t.done || t.d != null) || (p.id === myId && thrown); return `<div><span>${esc(shortName(p))}${p.id === myId ? ' (du)' : ''}</span><span class="${done ? 'ok' : 'muted'}">${done ? 'geworfen ✓' : 'wirft …'}</span></div>`; }).join('')
+        + (P.tie && P.last ? `<p class="muted small">Letzte Runde: ${P.last.map((t) => esc(shortName(room.players.find((p) => p.id === t.id))) + ' ' + bullTxt(t)).join(' · ')}</p>` : '');
+      $('#pre-manual').disabled = $('#pre-miss').disabled = thrown;
+    }
+    const rc = window.DS.remoteCam;
+    $('#pre-cam').classList.toggle('hidden', !(P.phase === 'prep' || P.phase === 'bull') || !!stream || !!(rc && rc.active()));
+    const f = others[0] && oppFrames.get(others[0].id);
+    $('#pre-opp').classList.toggle('hidden', !(f && Date.now() - f.ts < 8000 && P.phase !== 'found'));
+    if (f) $('#pre-opp-img').src = f.img;
+    tickPre();
+  }
+  const bullTxt = (t) => !t || t.d == null ? '–' : t.miss || t.d >= 999 ? 'daneben' : t.d <= 6.35 ? `Bullseye (${t.d.toFixed(1)} mm)` : `${Math.round(t.d)} mm`;
+  function tickPre() {
+    if (!inPre()) return;
+    const P = room.pre;
+    const left = Math.max(0, P.left - (Date.now() - (room.recvAt || Date.now())));
+    const sec = Math.ceil(left / 1000);
+    const el = $('#pre-count');
+    const showCount = P.phase === 'prep' || P.phase === 'bull';
+    el.textContent = showCount ? String(sec) : '';
+    el.classList.toggle('urgent', showCount && sec <= 3);
+    if (showCount && sec !== preLastSec) {
+      preLastSec = sec;
+      el.classList.remove('pulse'); void el.offsetWidth; el.classList.add('pulse');
+      if (P.phase === 'prep' && sec <= 3 && sec > 0) window.Sound && window.Sound.tick(false);
+    }
+  }
+  setInterval(tickPre, 200);
+  function preStarted(P) {
+    preLastSec = null;
+    if (P.phase === 'found') { window.Sound && window.Sound.found(); }
+    else if (P.phase === 'prep') speak('Mach dich bereit. Fünfzehn Sekunden.');
+    else if (P.phase === 'bull') { window.Sound && window.Sound.tick(true); speak(P.tie ? 'Gleichstand. Nochmal ausbullen.' : 'Ausbullen! Wirf auf das Bull.'); }
+    else if (P.phase === 'result') {
+      const st = room.players.find((p) => p.id === P.starter);
+      const mine = P.starter === myId;
+      window.Sound && (mine ? window.Sound.max() : window.Sound.turn());
+      speak(mine ? 'Du fängst an' : room.players.length === 2 ? 'Dein Gegner fängt an' : `${shortName(st)} fängt an`, { interrupt: true });
+    }
+  }
+  function bullDart(d) {
+    const P = room.pre;
+    if (!P || P.phase !== 'bull') return;
+    const key = 'bull:' + room.code + ':' + P.round;
+    if (bullSent === key || (P.throws[myId] && (P.throws[myId].done || P.throws[myId].d != null))) return;
+    bullSent = key;
+    if (Number.isFinite(d.x) && Number.isFinite(d.y)) send({ t: 'bull', x: d.x, y: d.y });
+    else if (!d.seg) send({ t: 'bull', miss: true });
+    else { const pos = B.position(d); send({ t: 'bull', x: pos[0], y: pos[1] }); }
+    window.Sound && window.Sound.hit(d.seg ? d.mult : 0);
+    speak(d.seg === 25 ? (d.mult === 2 ? 'Bullseye!' : 'Bull') : 'Wurf gemeldet');
+    window.DS.frameDart && window.DS.frameDart(B.label(d));
+    renderPre(); syncDetector();
+  }
+  // Von Hand: auf der Scheibe antippen, wo der Pfeil steckt
+  let bullZoom = true;
+  function drawBullBoard() {
+    const vb = bullZoom ? '-45 -45 90 90' : '-200 -200 400 400';
+    $('#bull-board').innerHTML = B.svg('').replace('viewBox="-200 -200 400 400"', `viewBox="${vb}"`);
+    $('#bull-zoom').textContent = bullZoom ? 'Ganze Scheibe zeigen' : 'Nur die Mitte zeigen';
+  }
+  $('#pre-manual').onclick = () => { bullZoom = true; drawBullBoard(); $('#dlg-bull').showModal(); };
+  $('#bull-zoom').onclick = () => { bullZoom = !bullZoom; drawBullBoard(); };
+  $('#bull-board').addEventListener('click', (e) => {
+    const svg = $('#bull-board svg');
+    if (!svg || !inPre()) return;
+    const pt = svg.createSVGPoint(); pt.x = e.clientX; pt.y = e.clientY;
+    const p = pt.matrixTransform(svg.getScreenCTM().inverse());
+    $('#dlg-bull').close();
+    const d = B.score(p.x, p.y); d.x = p.x; d.y = p.y;
+    bullDart(d);
+  });
+  $('#pre-miss').onclick = () => bullDart({ seg: 0, mult: 0 });
+  $('#pre-cam').onclick = () => camOn();
 
   let winShownFor = null;
   function checkWin() {
@@ -697,7 +808,45 @@
     const tr = window.DS.lastTrophy, trEl = $('#win-trophies');
     if (quick && tr && Date.now() - tr.at < 15000) { trEl.textContent = tr.delta ? `${tr.delta > 0 ? '+' : '−'}${Math.abs(tr.delta)} 🏆 · jetzt ${tr.total} Trophäen` : `🏆 bleibt bei ${tr.total}`; trEl.className = 'win-trophies ' + (tr.delta > 0 ? 'up' : 'down'); }
     else trEl.className = 'win-trophies hidden';
-    if (!dlg.open) dlg.showModal();
+    const iWon = mode === 'online' ? game.winner === myId : !(game.bots && game.bots[game.winner]);
+    if (mode === 'online') $('#win-text').textContent = iWon ? 'Du gewinnst!' : `${w.name} gewinnt!`;
+    if (iWon) winFx(mode === 'online' ? 'Du gewinnst!' : `${String(w.name).replace(/\s*·.*$/, '')} gewinnt!`, ff).then(() => { if (game && game.finished && !dlg.open) dlg.showModal(); });
+    else if (!dlg.open) dlg.showModal();
+  }
+  // Siegesanimation: drehende Strahlen, Scheibe fliegt rein, GAME SHOT!, Konfetti – Tippen überspringt
+  function winFx(name, forfeitWin) {
+    return new Promise((resolve) => {
+      const fx = $('#win-fx'), cv = $('#win-confetti');
+      $('#win-fx-name').textContent = name;
+      fx.querySelector('.win-big').textContent = forfeitWin ? 'SIEG!' : 'GAME SHOT!';
+      fx.classList.remove('hidden');
+      // Animationen neu starten
+      fx.querySelectorAll('.win-burst,.win-board,.win-big,.win-name').forEach((el) => { el.style.animation = 'none'; void el.offsetWidth; el.style.animation = ''; });
+      const dpr = Math.min(2, window.devicePixelRatio || 1);
+      const W = cv.width = innerWidth * dpr, H = cv.height = innerHeight * dpr;
+      const c2 = cv.getContext('2d');
+      const cols = ['#e8c15a', '#d33a2c', '#1f8a4c', '#f4f4f4', '#f6d77a'];
+      const bits = Array.from({ length: 160 }, (_, i) => {
+        const side = i % 2 ? 1 : -1;
+        return { x: side < 0 ? 0 : W, y: H * (0.55 + Math.random() * 0.3), vx: side * -(4 + Math.random() * 9) * dpr, vy: -(10 + Math.random() * 12) * dpr, r: (3 + Math.random() * 5) * dpr, a: Math.random() * 6, va: (Math.random() - 0.5) * 0.4, c: cols[i % cols.length], d: Math.random() * 400 };
+      });
+      const t0 = performance.now();
+      let done = false, raf = 0;
+      const finish = () => { if (done) return; done = true; cancelAnimationFrame(raf); fx.classList.add('hidden'); fx.onclick = null; resolve(); };
+      const step = (t) => {
+        c2.clearRect(0, 0, W, H);
+        for (const b of bits) {
+          if (t - t0 < b.d) continue;
+          b.vy += 0.32 * dpr; b.vx *= 0.99; b.x += b.vx; b.y += b.vy; b.a += b.va;
+          c2.save(); c2.translate(b.x, b.y); c2.rotate(b.a); c2.fillStyle = b.c; c2.fillRect(-b.r, -b.r / 2, b.r * 2, b.r); c2.restore();
+        }
+        if (t - t0 < 3400) raf = requestAnimationFrame(step); else finish();
+      };
+      raf = requestAnimationFrame(step);
+      fx.onclick = finish;
+      window.Sound && setTimeout(() => window.Sound.max(), 900);
+      setTimeout(() => speak(name.replace('!', '')), 1200);
+    });
   }
   $('#w-rematch').onclick = () => { $('#dlg-win').close(); act.rematch(); };
   $('#w-undo').onclick = () => { $('#dlg-win').close(); winShownFor = null; act.undo(); };
@@ -1056,6 +1205,7 @@
     if (info) lastTip = { u: info.u, v: info.v, t: Date.now(), label: B.label(d) + (d.fused ? ' ²' : '') };
     if (mode === 'test') { testHits.push(d); renderTestHits(); speak(say(d)); return; }
     if (mode === 'learn') { learnDart(d); return; }
+    if (inPre()) { bullDart(d); return; }
     if (!game || game.finished || !myTurn() || Game.turnComplete(game)) return;
     act.dart(d);
     window.DS.frameDart && window.DS.frameDart(B.label(d));
@@ -1156,6 +1306,16 @@
       const key = 'learn:' + lsess.id + ':' + lsess.rounds.length + ':' + lessonRun;
       if (key !== lastTurnKey) { lastTurnKey = key; detector.startTurn(); }
       detector.phase = lsess.st.curDone ? 'pull' : 'throw';
+      return;
+    }
+    if (inPre()) {
+      const P = room.pre;
+      if (P.phase !== 'bull') { detector.phase = 'idle'; setCamStatus(P.phase === 'result' ? 'Gleich geht’s los' : 'Gleich wird ausgebullt …'); return; }
+      const key = 'bull:' + room.code + ':' + P.round;
+      if (key !== lastTurnKey) { lastTurnKey = key; detector.startTurn(); }
+      const done = (P.throws[myId] && (P.throws[myId].done || P.throws[myId].d != null)) || bullSent === key;
+      detector.phase = done ? 'pull' : 'throw';
+      setCamStatus(done ? 'Wurf gemeldet – warte auf den Gegner' : 'Ausbullen: ein Pfeil aufs Bull!');
       return;
     }
     if (!game || game.finished || !myTurn()) {
@@ -2277,7 +2437,7 @@
         const wasGame = !!game && mode === 'online';
         const prevCode = room && room.code;
         mode = 'online';
-        room = m.room;
+        room = m.room; room.recvAt = Date.now();
         if (room.code !== prevCode) { oppFrames.clear(); oppShown = null; }
         if (queueing && room.kind === 'quick') { queueing = null; window.Sound && window.Sound.ok(); speak('Gegner gefunden'); }
         const prevTurn = game && game.turnId;
@@ -2361,7 +2521,7 @@
     $('#lobby-players').innerHTML = room.players
       .map((p) => `<li><span>${esc(p.name)}${p.id === myId ? ' <span class="muted">(du)</span>' : ''}</span>${p.id === room.hostId ? '<span class="tag">Host</span>' : p.online ? '' : '<span class="off">offline</span>'}</li>`)
       .join('');
-    renderGameSettings($('#lobby-settings'), host);
+    renderGameSettings($('#lobby-settings'), host, { bull: true });
     $('#lobby-start').classList.toggle('hidden', !host);
     $('#lobby-wait').classList.toggle('hidden', host);
   }
@@ -2408,7 +2568,7 @@
     mode = 'online'; send({ t: 'join', code, name });
   };
   $('#on-code').addEventListener('keydown', (e) => { if (e.key === 'Enter') $('#on-join').click(); });
-  $('#lobby-start').onclick = () => send({ t: 'start', startScore: settings.startScore, doubleOut: settings.doubleOut });
+  $('#lobby-start').onclick = () => send({ t: 'start', startScore: settings.startScore, doubleOut: settings.doubleOut, bull: settings.bullOff !== false });
   $('#lobby-leave').onclick = () => { leaveOnline(); goHome(true); };
   $('#copy-link').onclick = async () => {
     const url = location.origin + location.pathname + '?raum=' + room.code;
@@ -2468,6 +2628,7 @@
     if (!(stream && canvas.width) && !(rc && rc.active() && rc.frameFresh())) return false;
     if ((window.DS.linkCount || 0) > 0) return true;
     if (mode !== 'online' || !room || !game) return false;
+    if (room.pre) return true; // vor dem Spiel sieht der Gegner deine Scheibe (fair ausbullen)
     if (myTurn() && !game.finished) { myTurnEnd = Date.now(); return true; }
     return Date.now() - myTurnEnd < 4000; // kurz nach der Aufnahme: Pfeile stecken noch, Gegner kann prüfen
   }

@@ -9,9 +9,6 @@
   <link rel="icon" type="image/png" sizes="192x192" href="icon-192.png" />
   <link rel="apple-touch-icon" href="apple-touch-icon.png" />
   <link rel="manifest" href="manifest.json" />
-  <link rel="preconnect" href="https://fonts.googleapis.com" />
-  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
-  <link href="https://fonts.googleapis.com/css2?family=Big+Shoulders+Display:wght@700;800;900&family=Figtree:wght@400;500;600;700&display=swap" rel="stylesheet" />
   <link rel="stylesheet" href="style.css" />
 </head>
 <body>
@@ -95,7 +92,7 @@
       </div>
       <div class="panel">
         <h3>Gegen Zufallsgegner</h3>
-        <p class="muted small">Ein schnelles Spiel gegen jemanden, der gerade auch spielen will. Double-Out, wer anfängt, wird ausgelost.</p>
+        <p class="muted small">Ein schnelles Spiel gegen jemanden, der gerade auch spielen will. Double-Out. Nach „Gegner gefunden“ hast du 15 Sekunden Zeit, dann wird ausgebullt – wer näher am Bull ist, fängt an.</p>
         <div class="seg" id="q-score"><button data-v="301">301</button><button data-v="501" class="on">501</button></div>
         <button class="btn cta wide" id="on-quick">Gegner suchen</button>
         <button class="btn ghost wide" id="on-tourns">Zu den Turnieren</button>
@@ -474,6 +471,9 @@
       <h3 class="dlg-sub">Erkennung verbessern</h3>
       <p class="muted small">Jeder Pfeil, den du korrigierst, wird mit Bildausschnitt gespeichert. Schick die Datei an den Entwickler – damit lässt sich die Erkennung an echten Bildern verbessern. Außerdem lernt die App selbst aus deinen Korrekturen, wenn die Spitze immer wieder zu kurz erkannt wird.</p>
       <button type="button" class="btn" id="s-report">Erkennungsprotokoll herunterladen (<span id="s-report-n">0</span>)</button>
+      <h3 class="dlg-sub">Rechtliches</h3>
+      <p class="legal-links"><a href="/rechtliches#impressum" target="_blank" rel="noopener">Impressum</a> · <a href="/rechtliches#datenschutz" target="_blank" rel="noopener">Datenschutzerklärung</a> · <a href="/rechtliches#nutzungsbedingungen" target="_blank" rel="noopener">Nutzungsbedingungen</a></p>
+      <p class="muted small">DartScan ist ein privates, nicht-kommerzielles Hobbyprojekt – keine Firma, keine Einnahmen, keine Werbung.</p>
       <p class="muted small" id="s-version"></p>
       <div class="row3"><span></span><span></span><button value="ok" class="btn cta">Fertig</button></div>
     </form>
@@ -559,6 +559,45 @@
     <form method="dialog" class="dlg"><div id="player-body"></div><div class="row"><button type="button" class="btn ghost danger-text hidden" id="pp-report">🚩 Melden</button><button value="ok" class="btn cta">Schließen</button></div></form>
   </dialog>
 
+  <!-- Vor dem Online-Spiel: Gegner gefunden → vorbereiten → ausbullen -->
+  <div id="pre-ov" class="pre-ov hidden" role="dialog" aria-live="polite">
+    <div class="pre-box">
+      <div id="pre-title" class="pre-title">Gegner gefunden!</div>
+      <div class="pre-vs" id="pre-vs"></div>
+      <div id="pre-count" class="pre-count"></div>
+      <p id="pre-text" class="pre-text"></p>
+      <div id="pre-bull" class="pre-bull hidden">
+        <div id="pre-throws" class="pre-throws"></div>
+        <div class="pre-btns">
+          <button type="button" class="btn ghost" id="pre-manual">Von Hand eintragen</button>
+          <button type="button" class="btn ghost" id="pre-miss">Nicht getroffen</button>
+        </div>
+      </div>
+      <button type="button" class="btn ghost hidden" id="pre-cam">Kamera starten</button>
+      <div id="pre-opp" class="pre-opp hidden"><img id="pre-opp-img" alt="Live-Bild vom Gegner"/><small>Live-Bild vom Gegner</small></div>
+    </div>
+  </div>
+  <dialog id="dlg-bull">
+    <form method="dialog" class="dlg center">
+      <h3>Wo steckt dein Pfeil?</h3>
+      <p class="muted small">Tippe genau auf die Stelle, an der dein Pfeil steckt.</p>
+      <div id="bull-board" class="bull-board"></div>
+      <div class="row center-row">
+        <button type="button" class="btn ghost" id="bull-zoom">Ganze Scheibe zeigen</button>
+        <button type="submit" class="btn ghost">Abbrechen</button>
+      </div>
+    </form>
+  </dialog>
+  <!-- Gewonnen! -->
+  <div id="win-fx" class="win-fx hidden" aria-hidden="true">
+    <canvas id="win-confetti"></canvas>
+    <div class="win-burst"></div>
+    <div class="win-center">
+      <svg class="win-board" viewBox="-200 -200 400 400"><circle r="190" fill="none" stroke="#e8c15a" stroke-width="12"/><circle r="130" fill="none" stroke="#d33a2c" stroke-width="28"/><circle r="62" fill="none" stroke="#1f8a4c" stroke-width="22"/><circle r="22" fill="#d33a2c"/></svg>
+      <div class="win-big">GAME SHOT!</div>
+      <div class="win-name" id="win-fx-name"></div>
+    </div>
+  </div>
   <dialog id="dlg-win">
     <form method="dialog" class="dlg center">
       <svg class="win-mark" viewBox="-200 -200 400 400" aria-hidden="true"><circle r="190" fill="none" stroke="var(--brass)" stroke-width="10"/><circle r="120" fill="none" stroke="var(--red)" stroke-width="26"/><circle r="40" fill="var(--green)"/></svg>

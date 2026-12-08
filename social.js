@@ -115,6 +115,7 @@ function createSocial(opts = {}) {
       const p = player(uid, ws.user.name);
       if (ws.user.name && p.name !== clip(ws.user.name, 24)) p.name = clip(ws.user.name, 24) || p.name;
       p.lastSeen = now(); p.sessions = (p.sessions || 0) + 1;
+      p.mail = !!(ws.user.email && String(ws.user.email).includes('@')); // nur Konten mit E-Mail kommen in die Ranglisten
       store.set('players', uid, p, false);
       send(ws, { t: 'me', me: publicProfile(uid) });
     }
@@ -197,7 +198,7 @@ function createSocial(opts = {}) {
   let topCache = null;
   function trophyTop(n = 50) {
     if (topCache && now() - topCache.at < 15e3 && topCache.n >= n) return topCache.list.slice(0, n);
-    const list = [...store.all('players').entries()].filter(([uid, p]) => (p.trophies || 0) > 0 && !isBanned(uid))
+    const list = [...store.all('players').entries()].filter(([uid, p]) => (p.trophies || 0) > 0 && p.mail === true && !isBanned(uid))
       .sort((a, b) => b[1].trophies - a[1].trophies).slice(0, n)
       .map(([uid, p]) => ({ uid, name: p.name, trophies: p.trophies, icon: league(p.trophies).icon }));
     topCache = { at: now(), n, list };
