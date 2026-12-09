@@ -61,6 +61,22 @@ function createAdmin({ app, express, auth, store, social, reports, guard, modera
     const b = store.update('bugs', id, (d) => { d.status = req.body && req.body.status === 'erledigt' ? 'erledigt' : 'neu'; });
     res.json({ ok: !!b });
   }));
+  // Warteliste als CSV (zum Importieren in Brevo o. Ä.) – nur bestätigte Einträge, je E-Mail einmal
+  app.get('/api/admin/waitlist.csv', gate(async (_req, res) => {
+    const all = await store.listExternal('waitlist');
+    const rows = [], seen = new Set();
+    const q = (v) => '"' + String(v == null ? '' : v).replace(/"/g, '""').replace(/[\r\n]+/g, ' ') + '"';
+    const list = [...all.values()].filter((d) => d && d.email).sort((a, b) => (a.position || 0) - (b.position || 0));
+    for (const d of list) {
+      const mail = String(d.email).trim().toLowerCase();
+      if (!mail.includes('@') || seen.has(mail)) continue;
+      seen.add(mail);
+      const first = String(d.name || '').trim().split(/\s+/)[0] || '';
+      rows.push([mail, first, d.position || '', (d.bonus || 0) + (d.invited || 0) * 15, d.invited || 0].map(q).join(','));
+    }
+    res.set({ 'Content-Type': 'text/csv; charset=utf-8', 'Content-Disposition': 'attachment; filename="dartscan-warteliste.csv"' });
+    res.send('\ufeff' + ['EMAIL,FIRSTNAME,PLATZ,DARTCOINS,EINGELADEN', ...rows].join('\r\n'));
+  }));
   app.get('/api/admin/players', gate(async (req, res) => {
     const q = String(req.query.q || '').toLowerCase().slice(0, 40);
     const list = [...store.all('players').entries()]

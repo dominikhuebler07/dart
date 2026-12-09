@@ -154,6 +154,9 @@ async function load() {
     <div class="card"><h2>Trophäen-Rangliste</h2><table>${d.trophies.map((p, i) => `<tr><td>${i + 1}.</td><td>${esc(p.icon)} ${esc(p.name)}</td><td>🏆 ${p.trophies}</td></tr>`).join('') || '<tr><td>noch keine</td></tr>'}</table></div>
     <div class="card"><h2>Clubs (${d.clubs.length})</h2><table>${d.clubs.map((c) => `<tr><td>${esc(c.name)}</td><td>${c.members} Mitglieder</td><td>${new Date(c.created).toLocaleDateString('de-AT')}</td></tr>`).join('') || '<tr><td>noch keine</td></tr>'}</table></div>
     <div class="card"><h2>Wochenturnier</h2><p>Nächstes: <b>${new Date(d.weekly.startsAt).toLocaleString('de-AT', { weekday: 'long', day: 'numeric', month: 'numeric', hour: '2-digit', minute: '2-digit' })}</b><br>Angemeldet: <b>${d.weekly.registered}</b>${d.weekly.live ? ` · Lobby/Spiel: ${esc(d.weekly.live.status)} mit ${d.weekly.live.players} Spielern` : ''}<br>Letzter Sieger: ${d.weekly.last ? esc(d.weekly.last.name) + ' (' + esc(d.weekly.last.day) + ')' : '–'}</p></div>
+    <div class="card"><h2>Warteliste (${d.waitlist == null ? '–' : d.waitlist})</h2>
+      <p>Alle bestätigten E-Mail-Adressen als Tabelle – zum Importieren in Brevo (Spalten: EMAIL, FIRSTNAME, PLATZ, DARTCOINS, EINGELADEN).</p>
+      <p><button class="btn cta" id="wlcsv">Warteliste herunterladen (CSV)</button> <span id="wlok" class="muted"></span></p></div>
     <div class="card"><h2>Einstellungen</h2>
       <p>Gratis-Testphase bis (Datum): <input id="free" type="date" value="${esc(d.config.freeUntil || '')}"></p>
       <p>Hinweis auf der Startseite: <input id="ann" style="width:100%" maxlength="200" value="${esc(d.config.announce || '')}" placeholder="z. B. Samstag 17 Uhr Wochenturnier!"></p>
@@ -167,6 +170,18 @@ async function load() {
       <p>${b.hasImg ? '<button class="btn" data-img>Screenshot zeigen</button> ' : ''}<button class="btn" data-done>${b.status === 'erledigt' ? 'Wieder öffnen' : 'Erledigt'}</button> <button class="btn" data-del>Löschen</button></p></div>`).join('') || '<p class="muted">Keine Meldungen 🎉</p>'}
   </div>`;
   $('#savecfg').onclick = async () => { await api('/api/admin/config', { method: 'POST', body: JSON.stringify({ freeUntil: $('#free').value || null, announce: $('#ann').value }) }); $('#cfgok').textContent = 'Gespeichert ✓'; };
+  $('#wlcsv').onclick = async () => {
+    $('#wlok').textContent = 'lädt …';
+    try {
+      const r = await fetch('/api/admin/waitlist.csv', { headers: await getAuth() });
+      if (!r.ok) throw new Error((await r.json().catch(() => ({}))).error || 'Fehler ' + r.status);
+      const blob = await r.blob();
+      const a = document.createElement('a'); a.href = URL.createObjectURL(blob); a.download = 'dartscan-warteliste.csv'; a.click();
+      setTimeout(() => URL.revokeObjectURL(a.href), 5000);
+      const n = (await blob.text()).split('\n').length - 1;
+      $('#wlok').textContent = n + ' Adressen ✓';
+    } catch (e) { $('#wlok').textContent = e.message; }
+  };
   $('#pgo').onclick = searchPlayers;
   $('#pq').onkeydown = (e) => { if (e.key === 'Enter') searchPlayers(); };
 }

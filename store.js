@@ -240,6 +240,7 @@ function createStore(opts = {}) {
     },
     // fremde Dokumente nur lesen (z. B. Wartelisten-Zähler, Nutzer-Statistik)
     async readExternal(col, id) { return fsdb ? fsdb.get(col, id) : null; },
+    async listExternal(col) { return fsdb ? fsdb.list(col) : (remote.get(col) || new Map()); },
     async countAccounts() { return fsdb ? fsdb.countAccounts() : null; },
   };
 }
