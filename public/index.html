@@ -442,7 +442,10 @@
   <!-- Einstellungen -->
   <dialog id="dlg-settings">
     <form method="dialog" class="dlg">
-      <h3>Erkennung</h3>
+      <h3>Ton &amp; Musik</h3>
+      <label class="check"><input type="checkbox" id="s-music" /> 🎵 Hintergrundmusik im Menü (im Spiel ist sie automatisch aus)</label>
+      <label class="check"><input type="checkbox" id="s-sfx" /> 🔊 Soundeffekte (Treffer, 180, Sieg …)</label>
+      <h3 class="dlg-sub">Erkennung</h3>
       <details class="tips" id="s-tips">
         <summary>💡 So erkennt DartScan deine Pfeile genauer</summary>
         <ul>
@@ -475,8 +478,6 @@
       <label class="check"><input type="checkbox" id="s-direct" /> Korrekturen auch ohne „Hey DartScan“ annehmen (z. B. „Korrigiere 4 auf 18“) – empfohlen, klappt aus der Entfernung viel besser</label>
       <h3 class="dlg-sub">Kamera</h3>
       <label class="check"><input type="checkbox" id="s-autonext" /> Automatisch weiter, wenn Pfeile gezogen</label>
-      <label class="check"><input type="checkbox" id="s-sfx" /> Soundeffekte (Treffer, 180, Sieg …)</label>
-      <label class="check"><input type="checkbox" id="s-music" /> Hintergrundmusik im Menü (im Spiel ist sie automatisch aus)</label>
       <label class="check"><input type="checkbox" id="s-autozoom" /> Kamera zoomt automatisch auf die Scheibe (empfohlen)</label>
       <label class="check"><input type="checkbox" id="s-track" /> Raster automatisch nachführen, wenn das Handy verrutscht</label>
       <label class="check"><input type="checkbox" id="s-lock" /> Belichtung &amp; Fokus der Kamera fixieren (empfohlen)</label>
@@ -557,7 +558,7 @@
       <h3>Hey Dartfreund! 🎯</h3>
       <p>Bitte sei in Online-Spielen immer fair und schummle nicht. Trag nur Pfeile ein, die du wirklich geworfen hast.</p>
       <p class="muted small">Sonst kann dich dein Gegner melden, und das kann zu einer Sperre (Bann) führen. Danke, dass du fair spielst!</p>
-      <div class="row3"><span></span><button value="read" class="btn">Gelesen</button><button value="go" class="btn cta">Zum Spiel</button></div>
+      <div class="row"><button value="go" class="btn cta wide">Verstanden – zum Spiel</button></div>
     </form>
   </dialog>
 

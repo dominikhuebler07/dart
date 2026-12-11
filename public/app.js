@@ -1769,9 +1769,9 @@
     // Wackelt das Handy (Stativ)? -> Kamera kurz „nicht bereit“ (grau)
     const lin = e.acceleration, rr = e.rotationRate;
     let shake = false;
-    if (lin && lin.x != null) shake = Math.hypot(lin.x, lin.y, lin.z || 0) > 0.35;
-    else if (grav.v) shake = Math.hypot(a.x - grav.v[0], a.y - grav.v[1], a.z - grav.v[2]) > 0.6;
-    if (rr && rr.alpha != null && Math.hypot(rr.alpha, rr.beta || 0, rr.gamma || 0) > 6) shake = true;
+    if (lin && lin.x != null) shake = Math.hypot(lin.x, lin.y, lin.z || 0) > 0.15;
+    else if (grav.v) shake = Math.hypot(a.x - grav.v[0], a.y - grav.v[1], a.z - grav.v[2]) > 0.4;
+    if (rr && rr.alpha != null && Math.hypot(rr.alpha, rr.beta || 0, rr.gamma || 0) > 3) shake = true;
     if (shake) grav.shakeUntil = now + 700;
     if (now - grav.t < 90) return; // 10× pro Sekunde reicht
     const k = grav.v ? 0.3 : 1;
@@ -1801,7 +1801,8 @@
   }
   window.DS.upAngle = upAngle;
   setInterval(() => {
-    const on = !!stream && Date.now() < grav.shakeUntil && ['game', 'learnplay', 'cam', 'cam2'].includes(screen);
+    const moved = Date.now() < grav.shakeUntil || Date.now() - (detector.camMovedAt || 0) < 700; // Lagesensor oder Bild
+    const on = !!stream && moved && ['game', 'learnplay', 'cam', 'cam2'].includes(screen);
     $('#cam-shake').classList.toggle('hidden', !on);
   }, 120);
 
@@ -2881,9 +2882,8 @@
     show('online');
     fairNotice();
   };
-  // Fairness-Hinweis beim Betreten des Online-Modus (einmal pro Sitzung)
+  // Fairness-Hinweis bei jedem Betreten von Online- und Turniermodus
   function fairNotice() {
-    try { if (sessionStorage.getItem('ds.fair')) return; sessionStorage.setItem('ds.fair', '1'); } catch (_) {}
     const d = $('#dlg-fair'); if (d && !d.open) d.showModal();
   }
   $('#go-cam').onclick = async () => { mode = 'test'; testHits = []; renderTestHits(); show('cam'); if (await camOn()) detector.startTurn(); };

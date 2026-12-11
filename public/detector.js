@@ -653,12 +653,22 @@
       const { w, h, mask, sm, prevSm } = this, T = this.threshold;
       const w2 = w >> 1, h2 = h >> 1;
       let c = 0;
+      // Verteilung der Änderungen auf ein 5×5-Raster: Wackelt die Kamera, ändert sich das Bild überall
+      // (an allen Kanten der Scheibe) – ein Arm oder Pfeil ändert nur einen Teil.
+      const G = 5, tot = new Int32Array(G * G), chg = new Int32Array(G * G);
       for (let y = 0; y < h2; y++) for (let x = 0; x < w2; x++) {
         if (mask[(2 * y) * w + 2 * x] !== 1) continue;
         const i = y * w2 + x;
+        const g = Math.min(G - 1, ((y * G) / h2) | 0) * G + Math.min(G - 1, ((x * G) / w2) | 0);
+        tot[g]++;
         const dd = sm[i] - prevSm[i];
-        if (dd > T || dd < -T) c++;
+        if (dd > T || dd < -T) { c++; chg[g]++; }
       }
+      let cells = 0, moved = 0;
+      for (let g = 0; g < G * G; g++) if (tot[g] >= 30) { cells++; if (chg[g] >= Math.max(3, tot[g] * 0.02)) moved++; }
+      const spread = cells >= 6 ? moved / cells : 0;
+      this.shakeRun = spread >= 0.8 ? (this.shakeRun || 0) + 1 : 0;
+      if (this.shakeRun >= 2) this.camMovedAt = Date.now();
       return c * 4; // auf volle Auflösung hochgerechnet
     }
 

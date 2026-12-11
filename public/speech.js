@@ -165,7 +165,15 @@
     } catch (_) {}
     return actx;
   }
-  window.addEventListener('pointerdown', () => { const c = ctx(); if (c && !c.onstatechange) c.onstatechange = () => window.Music && window.Music.sync(); window.Music && window.Music.sync(); }, { capture: true, passive: true });
+  const unlockAudio = () => {
+    const c = ctx();
+    if (!c) return;
+    if (!c.onstatechange) c.onstatechange = () => window.Music && window.Music.sync();
+    // iPhone: Ton erst nach einem echten (stillen) Abspielen im Tipp freigegeben
+    try { const b = c.createBuffer(1, 1, 22050), s = c.createBufferSource(); s.buffer = b; s.connect(c.destination); s.start(0); } catch (_) {}
+    window.Music && window.Music.sync();
+  };
+  for (const ev of ['pointerdown', 'touchend', 'click', 'keydown']) window.addEventListener(ev, unlockAudio, { capture: true, passive: true });
   // notes: [[Frequenz Hz, Start s, Dauer s], …]
   function tones(notes, vol = 0.22) {
     const c = ctx();
@@ -253,9 +261,11 @@
   const Music = (() => {
     const VOL = 0.32, QUIET = ['game', 'learnplay', 'cam', 'cam2'];
     let on = LSget('ds.music', true), want = true, buf = null, loading = null, src = null, gain = null;
+    const fetchRaw = () => fetch('/lobby.mp3?v=2').then((r) => (r.ok ? r.arrayBuffer() : null)).catch(() => null);
+    let raw = on ? fetchRaw() : null; // schon beim Öffnen laden -> Musik startet beim ersten Tipp sofort
     function load(c) {
       if (loading) return loading;
-      loading = fetch('/lobby.mp3?v=2').then((r) => r.arrayBuffer())
+      loading = (raw || fetchRaw()).then((a) => { raw = null; if (!a) throw new Error('keine Musik'); return a; })
         .then((a) => new Promise((res, rej) => c.decodeAudioData(a, res, rej)))
         .then((b) => { buf = b; sync(); })
         .catch(() => { loading = null; });
