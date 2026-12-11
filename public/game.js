@@ -102,6 +102,8 @@
     if (g.finished) return false;
     const t = g.turn;
     const p = g.players[g.current];
+    // Weiter mit weniger als 3 Pfeilen (z. B. Fehlwurf nicht erkannt): fehlende Pfeile zählen als Miss -> Average stimmt
+    if (!t.bust) while (t.darts.length < 3) t.darts.push(clean({ seg: 0, mult: 0 }));
     p.history.push({ darts: t.darts, bust: t.bust, scored: t.bust ? 0 : t.startScore - p.score });
     g.current = (g.current + 1) % g.players.length;
     g.turn = newTurn(g.players[g.current].score);
