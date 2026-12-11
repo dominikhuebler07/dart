@@ -258,43 +258,30 @@
   window.Sound = Sound;
 
   // ---------- Hintergrundmusik: nur in Menüs/Lobby, nie im Spiel ----------
+  // Als normales <audio> (nicht Web Audio): spielt auf dem iPhone auch, wenn der Lautlos-Schalter an ist,
+  // und startet zuverlässig direkt im ersten Tipp. Die Lautstärke ist schon in der Datei leiser abgemischt.
   const Music = (() => {
-    const VOL = 0.32, QUIET = ['game', 'learnplay', 'cam', 'cam2'];
-    let on = LSget('ds.music', true), want = true, buf = null, loading = null, src = null, gain = null;
-    const fetchRaw = () => fetch('/lobby.mp3?v=2').then((r) => (r.ok ? r.arrayBuffer() : null)).catch(() => null);
-    let raw = on ? fetchRaw() : null; // schon beim Öffnen laden -> Musik startet beim ersten Tipp sofort
-    function load(c) {
-      if (loading) return loading;
-      loading = (raw || fetchRaw()).then((a) => { raw = null; if (!a) throw new Error('keine Musik'); return a; })
-        .then((a) => new Promise((res, rej) => c.decodeAudioData(a, res, rej)))
-        .then((b) => { buf = b; sync(); })
-        .catch(() => { loading = null; });
-      return loading;
+    const QUIET = ['game', 'learnplay', 'cam', 'cam2'];
+    let on = LSget('ds.music', true), want = true, el = null;
+    function make() {
+      if (el) return el;
+      el = new Audio('/lobby.mp3?v=3');
+      el.loop = true; el.preload = 'auto'; el.setAttribute('playsinline', '');
+      return el;
     }
-    function stop() {
-      if (!src) return;
-      const s = src, g = gain, c = actx; src = null; gain = null;
-      try { g.gain.cancelScheduledValues(c.currentTime); g.gain.setTargetAtTime(0, c.currentTime, 0.2); s.stop(c.currentTime + 1); }
-      catch (_) { try { s.stop(); } catch (__) {} }
-    }
+    if (on) make(); // schon beim Öffnen laden
     function sync() {
-      const c = actx;
-      if (!(on && want && !document.hidden)) return stop();
-      if (src || !c || c.state !== 'running') return;
-      if (!buf) { load(c); return; }
-      gain = c.createGain(); gain.gain.value = 0.0001; gain.connect(c.destination);
-      gain.gain.setTargetAtTime(VOL, c.currentTime, 0.5);
-      src = c.createBufferSource(); src.buffer = buf; src.loop = true;
-      src.loopStart = 0; src.loopEnd = Math.min(buf.duration, 32);
-      src.connect(gain); src.start();
+      if (!(on && want && !document.hidden)) { if (el && !el.paused) el.pause(); return; }
+      const a = make();
+      if (a.paused) { try { const p = a.play(); if (p && p.catch) p.catch(() => {}); } catch (_) {} }
     }
     document.addEventListener('visibilitychange', sync);
     return {
       sync,
-      get playing() { return !!src; },
+      get playing() { return !!el && !el.paused; },
       screen(name) { want = !QUIET.includes(name); sync(); },
       get on() { return on; },
-      set on(v) { on = !!v; LSset('ds.music', on); if (on) ctx(); sync(); },
+      set on(v) { on = !!v; LSset('ds.music', on); sync(); },
     };
   })();
   window.Music = Music;

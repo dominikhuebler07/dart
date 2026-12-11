@@ -1,6 +1,6 @@
 {
   "name": "dart-scanner",
-  "version": "2.9.3",
+  "version": "2.9.4",
   "description": "Dartscheibe per Handykamera scannen und Punkte automatisch zählen – lokal und online",
   "main": "server.js",
   "scripts": {
