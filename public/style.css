@@ -300,6 +300,12 @@ input[type=range]::-moz-range-thumb { width: 14px; height: 14px; border-radius: 
 .cam-wrap #video { position: absolute; left: 0; top: 0; width: 100%; height: auto; opacity: 1; max-width: none; transform-origin: 0 0; object-fit: fill; z-index: 0; }
 .cam-wrap #cam-canvas { position: relative; z-index: 1; background: transparent; }
 .cam-wrap .cam-off, .cam-wrap .cam-hint { z-index: 2; }
+.cam-shake { position: absolute; inset: 0; z-index: 3; display: flex; align-items: center; justify-content: center; background: rgba(30, 32, 36, 0.62); backdrop-filter: grayscale(1); -webkit-backdrop-filter: grayscale(1); pointer-events: none; }
+.cam-shake span { padding: 10px 16px; border-radius: 12px; background: rgba(10, 11, 13, 0.85); font-weight: 800; text-align: center; font-size: 1.05rem; }
+.cam-panel.remote #cam-shake { display: none !important; }
+.tips { background: var(--surface-2); border: 1px solid var(--line); border-radius: 10px; margin: 4px 0 12px; }
+.tips summary { cursor: pointer; padding: 10px 12px; font-weight: 700; }
+.tips ul { margin: 0; padding: 0 14px 12px 30px; display: flex; flex-direction: column; gap: 6px; font-size: 0.92rem; }
 .mini-board { max-width: 300px; margin: 6px auto 0; width: 100%; }
 .board-svg { width: 100%; height: auto; display: block; }
 

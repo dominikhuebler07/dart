@@ -881,7 +881,7 @@
   //    vermischt sie mit dem nächsten Befehl, und auf Android bleibt die Erkennung danach oft „hängen“.
   //  - Wächter: hängt eine Sitzung (keine Ereignisse mehr), wird sie neu gestartet; lange Sitzungen werden erneuert.
   //  - Doppelte Ergebnisse (Android liefert manche Sätze zweimal) werden ignoriert.
-  let lastEvent = 0, pausedForSpeech = false, lastFinal = { text: '', t: 0 };
+  let lastEvent = 0, pausedForSpeech = false, quietUntil = 0, lastFinal = { text: '', t: 0 };
   function micStart() {
     micRestartT = null;
     if (!SR) { toast('Sprachbefehle gehen in diesem Browser nicht – am besten Chrome oder Edge verwenden.', 4500); return; }
@@ -890,11 +890,13 @@
     if (selfSpeaking()) { pausedForSpeech = true; setMicUI(); return; } // startet nach der Ansage
     const r = new SR();
     rec = r;
+    const tainted = new Set(); // Ergebnisse, die (auch) während einer eigenen Ansage entstanden sind
     r.lang = 'de-DE'; r.continuous = true; r.interimResults = true; r.maxAlternatives = 5;
     r.onresult = (e) => {
       if (rec !== r) return;
       lastEvent = Date.now();
-      if (selfSpeaking()) return; // eigene Ansage – nicht als Befehl werten
+      // eigene Ansage – nicht als Befehl werten (das Mikro läuft dabei weiter: jeder Neustart piept auf Android)
+      if (selfSpeaking() || Date.now() < quietUntil) { for (let i = e.resultIndex; i < e.results.length; i++) tainted.add(i); return; }
       for (let i = e.resultIndex; i < e.results.length; i++) {
         const res = e.results[i];
         const alts = Array.from(res, (a) => a.transcript);
@@ -907,7 +909,7 @@
         const key = VC.normalize(alts[0]);
         if (key && key === lastFinal.text && Date.now() - lastFinal.t < 2000) continue; // doppelt geliefert
         lastFinal = { text: key, t: Date.now() };
-        handleSpeech(alts);
+        handleSpeech(alts, tainted.has(i));
       }
     };
     r.onstart = () => { if (rec !== r) return; listening = true; micErr = ''; recStartedAt = Date.now(); lastEvent = Date.now(); setMicUI(); };
@@ -947,12 +949,13 @@
   setInterval(() => {
     if (!micOn) return;
     const speaking = selfSpeaking();
-    if (speaking && rec && !pausedForSpeech) { pausedForSpeech = true; micKill(); setMicUI(); return; }
-    if (!speaking && pausedForSpeech) { pausedForSpeech = false; clearTimeout(micRestartT); micRestartT = null; micStart(); return; }
+    // Während einer Ansage läuft das Mikro weiter (Ergebnisse werden ignoriert) – kein Aus/An, also kein Piepton nach jedem Wurf
+    if (speaking) quietUntil = Date.now() + 600;
+    if (pausedForSpeech && !speaking) { pausedForSpeech = false; clearTimeout(micRestartT); micRestartT = null; micStart(); return; }
     // Wächter: läuft nicht, obwohl an (z. B. nach Bildschirm aus) -> starten
     if (!rec && !micRestartT && !pausedForSpeech) { micStart(); return; }
     // hängt (seit 20 s kein einziges Ereignis) oder läuft sehr lange -> erneuern
-    if (rec && recStartedAt && (Date.now() - lastEvent > 20000 || Date.now() - recStartedAt > 90000)) { micKill(); micStart(); }
+    if (rec && recStartedAt && Date.now() - lastEvent > 45000) { micKill(); micStart(); }
   }, 250);
   document.addEventListener('visibilitychange', () => {
     if (document.visibilityState !== 'visible' || !micOn) return;
@@ -965,7 +968,7 @@
     setMicUI();
   }
 
-  function handleSpeech(alts) {
+  function handleSpeech(alts, tainted) {
     const direct = settings.voiceDirect !== false;
     let best = null;
     for (const a of alts) {
@@ -976,6 +979,8 @@
       if ((r.wake || r.direct) && !best) best = r;
     }
     if (!best) return;
+    // Satz enthielt (auch) die eigene Ansage: nur eindeutige, vollständige Befehle annehmen, sonst still ignorieren
+    if (tainted && (!best.commands.length || best.commands.some((c) => c.type === 'unknown'))) return;
     const b = $('#b-mic');
     b.classList.remove('heard'); void b.offsetWidth; b.classList.add('heard');
     if (!best.commands.length) { chime(); wakeUntil = Date.now() + 8000; caption('Ich höre … z. B. „weiter“ oder „korrigiere 4 auf 18“', 'live'); return; }
@@ -1112,6 +1117,7 @@
     $('#s-automiss').checked = settings.autoMiss === true;
     $('#s-lock').checked = settings.lockCam !== false;
     $('#s-sfx').checked = !!(window.Sound && window.Sound.on);
+    $('#s-music').checked = !!(window.Music && window.Music.on);
     $('#s-version').textContent = 'DartScan ' + (APP_VERSION || '?') + (BUILD ? ' · ' + BUILD : '');
     $('#s-autozoom').checked = settings.autoZoom !== false;
     renderVoices();
@@ -1142,6 +1148,7 @@
   $('#s-voicetest').onclick = () => window.Speech.test();
   $('#s-direct').onchange = (e) => { settings.voiceDirect = e.target.checked; saveSettings(); };
   $('#s-autonext').onchange = (e) => { settings.autoNext = e.target.checked; saveSettings(); };
+  $('#s-music').onchange = (e) => { if (window.Music) window.Music.on = e.target.checked; };
   $('#s-sfx').onchange = (e) => { if (window.Sound) { window.Sound.on = e.target.checked; if (e.target.checked) window.Sound.hit(3); } };
   $('#s-autozoom').onchange = (e) => {
     settings.autoZoom = e.target.checked; saveSettings();
@@ -1754,11 +1761,18 @@
   // ---------- Lagesensor: wo ist oben? (damit die 20 sicher oben liegt) ----------
   // Das Rot/Grün-Muster der Scheibe wiederholt sich alle 36°. Der Lagesensor sagt, wo „oben“ ist – auch wenn das
   // Handy schräg steht. Ohne Sensor gilt: oben im Bild.
-  const grav = { v: null, t: 0, on: false };
+  const grav = { v: null, t: 0, on: false, shakeUntil: 0 };
   function onMotion(e) {
     const a = e.accelerationIncludingGravity;
     if (!a || a.x == null) return;
     const now = Date.now();
+    // Wackelt das Handy (Stativ)? -> Kamera kurz „nicht bereit“ (grau)
+    const lin = e.acceleration, rr = e.rotationRate;
+    let shake = false;
+    if (lin && lin.x != null) shake = Math.hypot(lin.x, lin.y, lin.z || 0) > 0.35;
+    else if (grav.v) shake = Math.hypot(a.x - grav.v[0], a.y - grav.v[1], a.z - grav.v[2]) > 0.6;
+    if (rr && rr.alpha != null && Math.hypot(rr.alpha, rr.beta || 0, rr.gamma || 0) > 6) shake = true;
+    if (shake) grav.shakeUntil = now + 700;
     if (now - grav.t < 90) return; // 10× pro Sekunde reicht
     const k = grav.v ? 0.3 : 1;
     grav.v = grav.v ? [grav.v[0] + (a.x - grav.v[0]) * k, grav.v[1] + (a.y - grav.v[1]) * k, grav.v[2] + (a.z - grav.v[2]) * k] : [a.x, a.y, a.z];
@@ -1786,6 +1800,10 @@
     return (Math.atan2(sx, sy) * 180) / Math.PI;
   }
   window.DS.upAngle = upAngle;
+  setInterval(() => {
+    const on = !!stream && Date.now() < grav.shakeUntil && ['game', 'learnplay', 'cam', 'cam2'].includes(screen);
+    $('#cam-shake').classList.toggle('hidden', !on);
+  }, 120);
 
   // ---------- Automatische Scheibensuche (ohne Knopf) ----------
   // Läuft, solange die Kamera an ist und (noch) keine Scheibe bekannt ist, die Scheibe verloren ging,
@@ -2697,7 +2715,7 @@
   $('#go-tourn').onclick = async () => {
     if (!requireAccount('Turniere', () => $('#go-tourn').click())) return;
     if (tourn && tourn.status !== 'done') { renderTLobby(); show('tlobby'); return; }
-    renderTList(); show('tourn');
+    renderTList(); show('tourn'); fairNotice();
     if (!(await goOnline())) return;
     send({ t: 'tlist' });
   };
@@ -2861,7 +2879,13 @@
     const A = window.Account;
     $('#on-name').value = settings.name || (A && A.user ? A.user.name.split(' ')[0].slice(0, 16) : '');
     show('online');
+    fairNotice();
   };
+  // Fairness-Hinweis beim Betreten des Online-Modus (einmal pro Sitzung)
+  function fairNotice() {
+    try { if (sessionStorage.getItem('ds.fair')) return; sessionStorage.setItem('ds.fair', '1'); } catch (_) {}
+    const d = $('#dlg-fair'); if (d && !d.open) d.showModal();
+  }
   $('#go-cam').onclick = async () => { mode = 'test'; testHits = []; renderTestHits(); show('cam'); if (await camOn()) detector.startTurn(); };
   window.DS.camOn = () => camOn();
   window.DS.camOff = () => camOff();
@@ -2875,6 +2899,7 @@
   renderHome();
   show('home');
   hooks.show.push(() => renderVoiceBtns());
+  hooks.show.push((n) => window.Music && window.Music.screen(n));
   window.addEventListener('speechchange', renderVoiceBtns);
   renderVoiceBtns();
   const params = new URLSearchParams(location.search);

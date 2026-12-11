@@ -165,7 +165,7 @@
     } catch (_) {}
     return actx;
   }
-  window.addEventListener('pointerdown', () => ctx(), { capture: true, passive: true });
+  window.addEventListener('pointerdown', () => { const c = ctx(); if (c && !c.onstatechange) c.onstatechange = () => window.Music && window.Music.sync(); window.Music && window.Music.sync(); }, { capture: true, passive: true });
   // notes: [[Frequenz Hz, Start s, Dauer s], …]
   function tones(notes, vol = 0.22) {
     const c = ctx();
@@ -248,6 +248,46 @@
     set on(v) { sfxOn = !!v; LSset('ds.sfx', sfxOn); },
   };
   window.Sound = Sound;
+
+  // ---------- Hintergrundmusik: nur in Menüs/Lobby, nie im Spiel ----------
+  const Music = (() => {
+    const VOL = 0.32, QUIET = ['game', 'learnplay', 'cam', 'cam2'];
+    let on = LSget('ds.music', true), want = true, buf = null, loading = null, src = null, gain = null;
+    function load(c) {
+      if (loading) return loading;
+      loading = fetch('/lobby.mp3?v=2').then((r) => r.arrayBuffer())
+        .then((a) => new Promise((res, rej) => c.decodeAudioData(a, res, rej)))
+        .then((b) => { buf = b; sync(); })
+        .catch(() => { loading = null; });
+      return loading;
+    }
+    function stop() {
+      if (!src) return;
+      const s = src, g = gain, c = actx; src = null; gain = null;
+      try { g.gain.cancelScheduledValues(c.currentTime); g.gain.setTargetAtTime(0, c.currentTime, 0.2); s.stop(c.currentTime + 1); }
+      catch (_) { try { s.stop(); } catch (__) {} }
+    }
+    function sync() {
+      const c = actx;
+      if (!(on && want && !document.hidden)) return stop();
+      if (src || !c || c.state !== 'running') return;
+      if (!buf) { load(c); return; }
+      gain = c.createGain(); gain.gain.value = 0.0001; gain.connect(c.destination);
+      gain.gain.setTargetAtTime(VOL, c.currentTime, 0.5);
+      src = c.createBufferSource(); src.buffer = buf; src.loop = true;
+      src.loopStart = 0; src.loopEnd = Math.min(buf.duration, 32);
+      src.connect(gain); src.start();
+    }
+    document.addEventListener('visibilitychange', sync);
+    return {
+      sync,
+      get playing() { return !!src; },
+      screen(name) { want = !QUIET.includes(name); sync(); },
+      get on() { return on; },
+      set on(v) { on = !!v; LSset('ds.music', on); if (on) ctx(); sync(); },
+    };
+  })();
+  window.Music = Music;
 
   // Einschalten MUSS direkt im Klick passieren: dann gibt der Browser Sprachausgabe und Audio frei.
   // silent = automatisch beim ersten Tipp (gemerkter Wunsch): ohne „Ansage an“, nur stumm freischalten
