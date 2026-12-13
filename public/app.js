@@ -62,20 +62,19 @@
   const say = (d) => (window.VoiceCmd ? window.VoiceCmd.label(d) : B.speech(d));
 
   function show(name) {
+    const prevScreen = screen;
     screen = name;
     if (name !== 'game') { const ov = document.getElementById('pre-ov'); if (ov) ov.classList.add('hidden'); }
     $$('.screen').forEach((s) => s.classList.toggle('hidden', s.id !== 'screen-' + name));
-    const slot = name === 'game' ? $('#cam-slot') : name === 'cam' ? $('#cam-slot-test') : name === 'learnplay' ? $('#cam-slot-learn') : name === 'cam2' ? $('#cam-slot-cam2') : null;
-    const panel = $('#cam-panel');
-    if (slot) { slot.appendChild(panel); panel.classList.remove('hidden'); }
-    else panel.classList.add('hidden');
+    const slot = camSlotFor(name);
+    placeCamPanel();
     $('#room-badge').classList.toggle('hidden', !((mode === 'online' && room) || tourn));
     if (tourn) $('#room-badge').textContent = 'T·' + tourn.code;
     else if (room) $('#room-badge').textContent = room.code;
     document.body.classList.toggle('has-badge', !$('#room-badge').classList.contains('hidden'));
     $('#b-tree').classList.toggle('hidden', !(room && room.tourn));
     $('#b-calib').textContent = name === 'cam' ? 'Kalibrieren' : 'Scheibe neu suchen';
-    if (name !== 'cam' && calib) stopCalibration();
+    if (calib && (!slot || name !== prevScreen)) stopCalibration(); // anderer Bildschirm: Kalibrieren abbrechen
     // Tab-Leiste: im Spiel ausgeblendet (volle Konzentration), sonst passenden Tab markieren
     const tab = { home: 'home', local: 'home', online: 'home', queue: 'home', lobby: 'home', cam: 'home', learn: 'home', learnplay: 'home', tourn: 'home', tlobby: 'home', devices: 'home', cam2: 'home', stats: 'stats', rank: 'rank', profile: 'profile' }[name];
     document.body.classList.toggle('in-game', name === 'game' || name === 'learnplay');
@@ -87,6 +86,22 @@
     window.scrollTo(0, 0);
     updateZoomRow();
     hooks.show.forEach((fn) => fn(name));
+  }
+
+  // Wo steht das Kamerabild gerade? Kamera-Check (Dialog) > Ausbull-Fenster > Platz des Bildschirms
+  function camSlotFor(name) {
+    return name === 'game' ? $('#cam-slot') : name === 'cam' ? $('#cam-slot-test') : name === 'learnplay' ? $('#cam-slot-learn') : name === 'cam2' ? $('#cam-slot-cam2') : null;
+  }
+  function placeCamPanel() {
+    const panel = $('#cam-panel');
+    const cc = $('#dlg-camcheck');
+    const preCam = screen === 'game' && inPre() && room.pre && (room.pre.phase === 'prep' || room.pre.phase === 'bull');
+    const slot = cc && cc.open ? $('#cc-slot') : preCam ? $('#pre-camslot') : camSlotFor(screen);
+    if (slot) {
+      if (panel.parentElement !== slot) { slot.appendChild(panel); if (typeof invalidateLayout === 'function') invalidateLayout(); }
+      panel.classList.remove('hidden');
+    } else panel.classList.add('hidden');
+    $('#pre-camslot').classList.toggle('hidden', !(slot && slot.id === 'pre-camslot'));
   }
 
   // Schnittstelle für ui.js (Statistik, Rangliste, Profil)
@@ -246,6 +261,25 @@
     botTimer = setTimeout(go, wait);
   }
   hooks.update.push(() => botDrive());
+  // Sicherheitsnetz für „Automatisch weiter“: Wird das Ziehen der Pfeile nicht erkannt (Licht, jemand steht
+  // lange davor, Kamera verrutscht …), geht es 12 s nach dem 3. Pfeil trotzdem weiter.
+  let autoNextKey = null, autoNextTimer = null;
+  function autoNextFallback() {
+    const cam = stream || (window.DS.remoteCam && window.DS.remoteCam.active());
+    const ok = !!(settings.autoNext && game && !game.finished && cam && myTurn() && Game.turnComplete(game) && !inPre() && !botTurn());
+    const key = ok ? game.id + ':' + game.turnId : null;
+    if (key === autoNextKey) return;
+    autoNextKey = key;
+    clearTimeout(autoNextTimer);
+    if (!key) return;
+    autoNextTimer = setTimeout(() => {
+      if (!game || autoNextKey !== game.id + ':' + game.turnId || game.finished || !myTurn() || !Game.turnComplete(game)) return;
+      autoNextKey = null;
+      toast('Automatisch weiter ✓', 1800);
+      act.next();
+    }, 12000);
+  }
+  hooks.update.push(autoNextFallback);
   hooks.show.push((n) => { if (n === 'game') { botFor = null; botDrive(); } });
 
   window.DS.dropTourGame = () => {
@@ -682,7 +716,7 @@
   function renderPre() {
     const ov = $('#pre-ov');
     if (!inPre()) {
-      if (!ov.classList.contains('hidden')) ov.classList.add('hidden');
+      if (!ov.classList.contains('hidden')) { ov.classList.add('hidden'); placeCamPanel(); }
       preSeen = null;
       return;
     }
@@ -709,7 +743,16 @@
       $('#pre-manual').disabled = $('#pre-miss').disabled = thrown;
     }
     const rc = window.DS.remoteCam;
-    $('#pre-cam').classList.toggle('hidden', !(P.phase === 'prep' || P.phase === 'bull') || !!stream || !!(rc && rc.active()));
+    const camPhase = P.phase === 'prep' || P.phase === 'bull';
+    const rcOn = !!(rc && rc.active());
+    $('#pre-cam').classList.toggle('hidden', !camPhase || !!stream || rcOn);
+    $('#pre-camoff').classList.toggle('hidden', !camPhase || !stream);
+    const cs = $('#pre-camstate');
+    const ready = onlineCamOk();
+    cs.classList.toggle('ok', ready);
+    cs.textContent = !camPhase ? '' : rcOn && !stream ? (ready ? '📷 Handy-Kamera bereit ✓' : '📷 Handy-Kamera sucht die Scheibe …')
+      : !stream ? (window.DS.camRequired !== false ? '📷 Kamera aus – online nötig' : '📷 Kamera aus') : ready ? '📷 Kamera an · Scheibe erkannt ✓' : '📷 Kamera an · suche die Scheibe …';
+    placeCamPanel();
     const f = others[0] && oppFrames.get(others[0].id);
     $('#pre-opp').classList.toggle('hidden', !(f && Date.now() - f.ts < 8000 && P.phase !== 'found'));
     if (f) $('#pre-opp-img').src = f.img;
@@ -777,7 +820,9 @@
     bullDart(d);
   });
   $('#pre-miss').onclick = () => bullDart({ seg: 0, mult: 0 });
-  $('#pre-cam').onclick = () => camOn();
+  $('#pre-cam').onclick = async () => { if (await camOn()) renderPre(); };
+  $('#pre-camoff').onclick = () => { camOff(); renderPre(); };
+  setInterval(() => { if (inPre()) renderPre(); }, 1000); // Kamera-Status im Ausbull-Fenster aktuell halten
 
   let winShownFor = null;
   function checkWin() {
@@ -1279,7 +1324,7 @@
   // v: 2 = Kalibrierung ab v2.4 (genauer: halbes Pixel Versatz behoben, Spitzen-Zylinder berücksichtigt)
   let calFromOld = false;
   function saveCalib() {
-    if (detector.calib) LS.set('ds.cal', { v: 2, pts: detector.calib, view: detector.view, hz: detector.hz, bias: detector.tipBias || 0, rot: detector.rotFix || 0, user: !!detector.userOriented });
+    if (detector.calib) LS.set('ds.cal', { v: 2, pts: detector.calib, view: detector.view, hz: detector.hz, bias: detector.tipBias || 0, rot: detector.rotFix || 0, user: !!detector.userOriented, cm: detector.colorMode || 0 });
   }
   (() => {
     const c = LS.get('ds.cal', null);
@@ -1292,6 +1337,7 @@
       detector.tipBias = calFromOld ? 0 : Math.max(-4, Math.min(4, c.bias || 0));
       detector.rotFix = calFromOld ? 0 : Math.max(-3, Math.min(3, c.rot || 0));
       detector.userOriented = !!c.user; // 20 wurde vom Nutzer selbst angetippt
+      detector.colorMode = [0, 1, 2].includes(c.cm) ? c.cm : 0;
       detector.setCalibration(c.pts);
       return;
     }
@@ -1346,7 +1392,7 @@
       return;
     }
     const q = detector.quality != null && detector.H && !detector.lost ? (detector.quality > 0.2 ? ' · Scheibe ✓' : ' · Scheibe schlecht sichtbar – Licht/Zoom prüfen') : '';
-    $('#cam-status').textContent = !stream ? 'Kamera aus' : calib ? 'Kalibrierung …' : !detector.H ? 'Bitte kalibrieren' : lastStatusText + q;
+    $('#cam-status').textContent = !stream ? 'Kamera aus' : calib ? 'Kalibrierung …' : !detector.H ? 'Suche die Scheibe …' : lastStatusText + q;
     const dot = $('#cam-dot');
     dot.className = 'dot ' + (!stream || !detector.H ? '' : detector.lost ? 'lost' : detector.phase === 'throw' ? 'live' : 'wait');
   }
@@ -1363,24 +1409,93 @@
   const ctx = canvas.getContext('2d');
   let stream = null, debug = false, wakeLock = null;
 
-  async function camOn() {
+  // ---------- Kamera starten: mit Rückfall auf einfachere Einstellungen und klarer Hilfe bei Problemen ----------
+  const UA = navigator.userAgent || '';
+  const IS_IOS = /iPhone|iPad|iPod/.test(UA) || (/Macintosh/.test(UA) && navigator.maxTouchPoints > 1);
+  const IS_ANDROID = /Android/.test(UA);
+  // Browser in Apps (TikTok, Instagram, Facebook …): Kamera und Google-Anmeldung gehen dort oft nicht
+  const INAPP = /musical_ly|BytedanceWebview|TikTok/i.test(UA) ? 'TikTok' : /Instagram/i.test(UA) ? 'Instagram'
+    : /FBAN|FBAV|FB_IAB/i.test(UA) ? 'Facebook' : /Snapchat/i.test(UA) ? 'Snapchat' : /LinkedInApp/i.test(UA) ? 'LinkedIn'
+      : /\bGSA\/\d/.test(UA) ? 'Google'
+      : IS_ANDROID && /; wv\)/.test(UA) ? 'App' : null;
+  window.DS.inApp = INAPP;
+  async function getCamStream() {
+    const hi = mode === 'cam2'; // Prüf-Kamera (2. Handy): höhere Auflösung – sie schaut sich nur einzelne Stellen genau an
+    const tries = [
+      { facingMode: { ideal: 'environment' }, width: { ideal: hi ? 2560 : 1920 }, height: { ideal: hi ? 1440 : 1080 } },
+      { facingMode: { ideal: 'environment' }, width: { ideal: 1280 }, height: { ideal: 720 } },
+      { facingMode: { ideal: 'environment' } },
+      true,
+    ];
+    let last = null;
+    for (const video of tries) {
+      try { return await navigator.mediaDevices.getUserMedia({ video, audio: false }); }
+      catch (e) {
+        last = e;
+        if (/NotAllowed|Permission|Security/i.test((e && e.name) || '')) throw e; // abgelehnt: andere Einstellungen helfen nicht
+      }
+    }
+    throw last || new Error('Kamera nicht verfügbar');
+  }
+  function camHelpSteps(kind) {
+    if (kind === 'busy') return '<p>Die Kamera wird gerade von einer <b>anderen App</b> benutzt (z. B. Kamera-App, Videoanruf, anderer Tab mit DartScan).</p><ol><li>Andere Apps und Tabs mit Kamera schließen.</li><li>Dann auf <b>„Nochmal versuchen“</b> tippen.</li></ol><p class="ce-alt">Hilft das nicht: Handy kurz neu starten.</p>';
+    if (kind === 'none') return '<p>Es wurde <b>keine Kamera</b> gefunden.</p><p class="ce-alt">Am Laptop ohne Kamera: Unter „Geräte koppeln“ ein Handy als Kamera verbinden.</p>';
+    if (kind === 'https') return '<p>Die Kamera funktioniert nur über <b>https://dart-scan.com</b>.</p>';
+    let steps;
+    if (INAPP) steps = `<p>Du bist im <b>${INAPP}-Browser</b>. Dort ist die Kamera oft gesperrt.</p><ol><li>Oben rechts auf <b>⋯</b> bzw. <b>⋮</b> tippen.</li><li><b>„Im Browser öffnen“</b> wählen (Chrome oder Safari).</li><li>Dort auf „Kamera starten“ tippen und <b>Erlauben</b>.</li></ol>`;
+    else if (IS_IOS) steps = '<ol><li>In der Adressleiste auf <b>„aA“</b> (bzw. das Symbol links) tippen.</li><li><b>„Website-Einstellungen“</b> → <b>Kamera</b> → <b>„Erlauben“</b>.</li><li>Seite neu laden und nochmal „Kamera starten“.</li></ol><p class="ce-alt">Steht dort nichts: iPhone-Einstellungen → Apps → Safari → Kamera → „Fragen“ oder „Erlauben“.</p>';
+    else if (IS_ANDROID) steps = '<ol><li>Oben links neben der Adresse auf das <b>Symbol (🔒 bzw. ⚙︎)</b> tippen.</li><li><b>„Berechtigungen“</b> → <b>Kamera</b> → <b>„Zulassen“</b>.</li><li>Seite neu laden und nochmal „Kamera starten“.</li></ol><p class="ce-alt">Ist es dort schon erlaubt: Android-Einstellungen → Apps → Chrome → Berechtigungen → Kamera → „Zulassen“.</p>';
+    else steps = '<ol><li>Links in der Adressleiste auf das <b>Schloss- bzw. Kamera-Symbol</b> klicken.</li><li>Bei <b>Kamera</b> „Zulassen“ wählen.</li><li>Seite neu laden.</li></ol><p class="ce-alt">Unter Windows außerdem: Einstellungen → Datenschutz → Kamera → Zugriff für den Browser erlauben.</p>';
+    return '<p>DartScan darf deine Kamera noch nicht benutzen. So erlaubst du es:</p>' + steps;
+  }
+  function showCamError(kind) {
+    const d = $('#dlg-camerr');
+    $('#ce-title').textContent = kind === 'busy' ? 'Kamera ist belegt' : kind === 'none' ? 'Keine Kamera gefunden' : kind === 'https' ? 'Unsichere Verbindung' : 'Kamera ist blockiert';
+    $('#ce-body').innerHTML = camHelpSteps(kind);
+    $('#ce-retry').classList.toggle('hidden', kind === 'none' || kind === 'https');
+    if (!d.open) d.showModal();
+  }
+  $('#dlg-camerr').addEventListener('close', () => {
+    const v = $('#dlg-camerr').returnValue;
+    if (v === 'reload') location.reload();
+    else if (v === 'retry') { const b = $('#b-cam-on'); if (b) b.click(); else camOn(); }
+  });
+  window.DS.showCamError = showCamError;
+  // Hinweis auf der Startseite: im TikTok-/Instagram-Browser gehen Kamera und Google-Anmeldung oft nicht
+  if (INAPP && !sessionStorage.getItem('ds.inappNote')) {
+    $('#inapp-title').textContent = 'Bitte im Browser öffnen';
+    $('#inapp-text').textContent = INAPP === 'Google'
+      ? `Du hast DartScan in der Google-App geöffnet. Am zuverlässigsten laufen Kamera und Erkennung direkt in ${IS_IOS ? 'Safari' : 'Chrome'}: Seite teilen → „In ${IS_IOS ? 'Safari' : 'Chrome'} öffnen“, oder dart-scan.com dort eintippen.`
+      : `Du bist im ${INAPP}-Browser – dort gehen Kamera und Anmeldung oft nicht. Tippe oben auf ⋯ → „Im Browser öffnen“.`;
+    $('#inapp-note').classList.remove('hidden');
+  }
+  $('#inapp-close').onclick = () => { try { sessionStorage.setItem('ds.inappNote', '1'); } catch (_) {} $('#inapp-note').classList.add('hidden'); };
+
+  async function camOn(opts) {
     if (stream) return true;
+    const quiet = !!(opts && opts.quiet === true); // Kamera-Wächter: bei Fehler kein Fenster, später nochmal
     if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia) {
-      toast('Kamera braucht HTTPS (oder localhost).', 4000);
+      if (quiet) return false;
+      showCamError(location.protocol === 'https:' ? 'none' : 'https');
       return false;
     }
+    enableMotion(); // Lagesensor jetzt (noch im Tipp) erlauben lassen – nach dem Warten auf die Kamera ginge das am iPhone nicht mehr
     try {
-      stream = await navigator.mediaDevices.getUserMedia({
-        // Prüf-Kamera (2. Handy): höhere Auflösung – sie schaut sich nur einzelne Stellen genau an
-        video: { facingMode: { ideal: 'environment' }, width: { ideal: mode === 'cam2' ? 2560 : 1920 }, height: { ideal: mode === 'cam2' ? 1440 : 1080 } },
-        audio: false,
-      });
+      // schon bekannt blockiert? Dann gleich die Anleitung zeigen
+      const st = navigator.permissions && navigator.permissions.query ? await navigator.permissions.query({ name: 'camera' }).catch(() => null) : null;
+      if (st && st.state === 'denied') { if (!quiet) showCamError('denied'); return false; }
+    } catch (_) {}
+    try {
+      stream = await getCamStream();
     } catch (e) {
-      toast('Kamera nicht verfügbar: ' + (e.message || e.name), 4000);
+      const n = (e && e.name) || '';
+      if (quiet) return false;
+      showCamError(/NotAllowed|Permission|Security/i.test(n) ? 'denied' : /NotReadable|TrackStart|Abort/i.test(n) ? 'busy' : /NotFound|DevicesNotFound|Overconstrained/i.test(n) ? 'none' : 'busy');
       return false;
     }
     video.srcObject = stream;
     try { await video.play(); } catch (_) {}
+    camWatchAttach();
     $('#cam-off').classList.add('hidden');
     hwCaps = null;
     try {
@@ -1397,8 +1512,10 @@
     requestWakeLock();
     layoutKey = '';
     invalidate();
-    // Belichtung/Weißabgleich/Fokus nach kurzer Eingewöhnung fixieren: verhindert Helligkeitssprünge zwischen den Würfen
-    if (settings.lockCam !== false) setTimeout(() => { if (stream) lockCamera(true); }, 2500);
+    // Belichtung/Weißabgleich/Fokus werden erst fixiert, wenn die Scheibe gefunden ist (lockAfterFound) –
+    // vorher soll sich die Kamera an Licht und Abstand anpassen (sonst bleibt das Bild evtl. zu dunkel oder unscharf)
+    camLocked = false;
+    searchFails = 0; nextSearchAt = 0; noBoardSince = Date.now();
     startVerify(); // gespeicherte Kalibrierung nicht blind übernehmen: Scheibe frisch suchen und vergleichen
     if (!detector.H) {
       lastStatusText = 'Suche die Scheibe …';
@@ -1437,6 +1554,9 @@
     $('#cam-off').classList.remove('hidden');
     ctx.clearRect(0, 0, canvas.width, canvas.height);
     stopCalibration();
+    endOrientCheck(false);
+    camLocked = false; clearTimeout(lockTimer);
+    $('#cam-help').classList.add('hidden');
     $('#zoom-row').classList.add('hidden');
     setCamStatus('');
     if (wakeLock) { wakeLock.release().catch(() => {}); wakeLock = null; }
@@ -1446,6 +1566,125 @@
     try { if ('wakeLock' in navigator) wakeLock = await navigator.wakeLock.request('screen'); } catch (_) {}
   }
   document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible' && stream) requestWakeLock(); });
+
+  // ---------- Kamera-Wächter: stehengebliebenes Kamerabild erkennen und die Kamera selbst neu starten ----------
+  // Manche Handys liefern plötzlich keine neuen Bilder mehr (iPhone z. B. nach Spracheingabe, Anruf, Kontrollzentrum,
+  // App-Wechsel oder im TikTok-/Instagram-Browser). Das Bild bleibt dann stehen, DartScan zeigt „Bereit – wirf!“ und
+  // sieht keinen Pfeil. Ein echtes Kamerabild rauscht immer ein wenig: Ist es ~1,5 s lang Pixel für Pixel gleich
+  // (und meldet der Browser keine neuen Bilder), ist es eingefroren → Kamera neu öffnen, Kalibrierung bleibt.
+  const camWatch = { vfcAt: 0, vfcOn: false, token: 0, probe: null, pctx: null, last: null, sameSince: 0, mutedSince: 0, startedAt: 0, fixing: false, fixes: [], warnAt: 0, n: 0, lastWhy: '', lastAt: 0, retryAt: 0 };
+  function camWatchAttach() {
+    camWatch.startedAt = performance.now(); camWatch.last = null; camWatch.sameSince = 0; camWatch.mutedSince = 0;
+    const tk = ++camWatch.token;
+    camWatch.vfcOn = false;
+    if (video.requestVideoFrameCallback) {
+      // zählt nur wirklich neue Bilder: zeigt der Browser dasselbe Bild nochmal (gleiche mediaTime), ist das kein Lebenszeichen
+      const cb = (_t, md) => {
+        if (tk !== camWatch.token || !stream) return;
+        const mt = md && md.mediaTime;
+        if (mt == null || mt !== camWatch.mt) { camWatch.mt = mt; camWatch.vfcAt = performance.now(); camWatch.vfcOn = true; }
+        video.requestVideoFrameCallback(cb);
+      };
+      try { video.requestVideoFrameCallback(cb); } catch (_) {}
+    }
+    const vt = track();
+    if (vt) {
+      vt.addEventListener('ended', () => { if (tk === camWatch.token && stream) setTimeout(() => fixCamera('Kamera beendet'), 300); });
+      vt.addEventListener('mute', () => { if (tk === camWatch.token && !camWatch.mutedSince) camWatch.mutedSince = performance.now(); });
+      vt.addEventListener('unmute', () => { if (tk === camWatch.token) camWatch.mutedSince = 0; });
+    }
+  }
+  // iPhone hält das Kamerabild manchmal einfach an (z. B. nach einer Ansage) – dann sofort weiterlaufen lassen
+  video.addEventListener('pause', () => { if (stream && document.visibilityState === 'visible') video.play().catch(() => {}); });
+  // true = Kamerabild seit der letzten Prüfung Pixel für Pixel gleich
+  function camProbeSame() {
+    if (!video.videoWidth || !video.videoHeight) return false;
+    if (!camWatch.probe) {
+      camWatch.probe = document.createElement('canvas'); camWatch.probe.width = 160; camWatch.probe.height = 90;
+      camWatch.pctx = camWatch.probe.getContext('2d', { willReadFrequently: true });
+    }
+    let d;
+    try { camWatch.pctx.drawImage(video, 0, 0, 160, 90); d = camWatch.pctx.getImageData(0, 0, 160, 90).data; } catch (_) { return false; }
+    const prev = camWatch.last;
+    camWatch.last = d;
+    if (!prev || prev.length !== d.length) return false;
+    let mn = 255, mx = 0;
+    for (let i = 1; i < d.length; i += 4) { const g = d[i]; if (g < mn) mn = g; if (g > mx) mx = g; }
+    if (mx - mn < 12) return false; // schwarzes/weißes Bild (Linse zu, sehr dunkel): nicht beurteilbar
+    for (let i = 0; i < d.length; i++) if (d[i] !== prev[i]) return false;
+    return true;
+  }
+  function camWatchTick() {
+    if (LS.get('ds.freezeCheck', 'on') === 'off') return; // nur für Tests mit Standbild-Kamera
+    const now = performance.now();
+    if (!stream || camWatch.fixing || document.visibilityState !== 'visible' || now - camWatch.startedAt < 2500) {
+      camWatch.sameSince = 0; if (!stream) camWatch.last = null; return;
+    }
+    const t = track();
+    if (!t) return;
+    if (t.readyState === 'ended') { fixCamera('Kamera beendet'); return; }
+    if (t.muted) {
+      if (!camWatch.mutedSince) camWatch.mutedSince = now;
+      if (now - camWatch.mutedSince > 4000) { fixCamera('Kamera unterbrochen'); return; } // kurze Unterbrechungen (Ansage) abwarten
+    } else camWatch.mutedSince = 0;
+    if (video.paused) video.play().catch(() => {});
+    const same = camProbeSame();
+    // Meldet der Browser laufend neue Bilder (requestVideoFrameCallback), ist nichts eingefroren – auch wenn das Bild
+    // gleich aussieht (Test-Kamera mit Standbild). Ohne diese Meldung zählt nur der Pixelvergleich.
+    const frozen = same && (!camWatch.vfcOn || now - camWatch.vfcAt > 1200);
+    if (!frozen) { camWatch.sameSince = 0; return; }
+    if (!camWatch.sameSince) camWatch.sameSince = now;
+    else if (now - camWatch.sameSince >= 1000) fixCamera('Bild stand still');
+  }
+  setInterval(camWatchTick, 500);
+  // Kamera leise neu öffnen: Kalibrierung, Zoom und Spielstand bleiben. Höchstens 3× in 2 Minuten, dann nur ein Hinweis.
+  async function fixCamera(why) {
+    if (camWatch.fixing || !stream) return;
+    const now = Date.now();
+    camWatch.sameSince = 0; camWatch.mutedSince = 0;
+    if (now < camWatch.retryAt) return;
+    camWatch.fixes = camWatch.fixes.filter((x) => now - x < 120000);
+    if (camWatch.fixes.length >= 3) {
+      if (now - camWatch.warnAt > 30000) {
+        camWatch.warnAt = now;
+        setCamStatus('📷 Kamerabild bleibt immer wieder stehen');
+        toast('📷 Das Kamerabild bleibt immer wieder stehen. Tipp: Spracheingabe aus, Seite neu laden oder DartScan direkt in Safari/Chrome öffnen.', 7000);
+      }
+      return;
+    }
+    if (calib) { // gerade beim Einrichten von Hand: nicht dazwischenfunken
+      setCamStatus('📷 Kamerabild hängt – bitte „Kamera neu starten“');
+      camWatch.retryAt = now + 10000;
+      return;
+    }
+    camWatch.fixes.push(now);
+    camWatch.fixing = true;
+    camWatch.n++; camWatch.lastWhy = why; camWatch.lastAt = now;
+    const throwing = !!game && myTurn() && detector.phase === 'throw';
+    setCamStatus('📷 Kamerabild hängt – starte die Kamera neu …');
+    let ok = false;
+    try {
+      if (stream) stream.getTracks().forEach((t) => t.stop());
+      stream = null;
+      detector.stop();
+      await sleep(250);
+      ok = await camOn({ quiet: true });
+      if (!ok) { await sleep(1500); ok = await camOn({ quiet: true }); }
+    } catch (_) { ok = false; }
+    camWatch.fixing = false;
+    if (ok) {
+      toast(throwing
+        ? '📷 Das Kamerabild war kurz stehen geblieben – Kamera neu gestartet ✓ Falls du in der Zeit geworfen hast, trag die Pfeile bitte über „Eingeben“ ein.'
+        : '📷 Das Kamerabild war kurz stehen geblieben – Kamera neu gestartet ✓', throwing ? 7000 : 3500);
+    } else {
+      // Kamera gerade nicht zu bekommen (Anruf, andere App): Knopf zum Einschalten zeigen, in 5 s nochmal leise versuchen
+      $('#cam-off').classList.remove('hidden');
+      setCamStatus('📷 Kamera unterbrochen – tippe auf „Kamera starten“');
+      camWatch.retryAt = Date.now() + 5000;
+      setTimeout(async () => { if (!stream && !camWatch.fixing && document.visibilityState === 'visible' && (game || mode === 'test')) { if (await camOn({ quiet: true })) toast('📷 Kamera wieder da ✓'); } }, 5000);
+    }
+  }
+  window.DS.camWatchInfo = () => (camWatch.n ? `Bild hing ${camWatch.n}× (zuletzt: ${camWatch.lastWhy}, vor ${Math.round((Date.now() - camWatch.lastAt) / 1000)} s)` : '');
 
   $('#b-cam-on').onclick = camOn;
   $('#b-cam-off').onclick = camOff;
@@ -1469,7 +1708,9 @@
       lostSince = 0;
       if (!(await camOn())) return;
       searchNow = true; searchFresh = !detector.userOriented;
-      toast('Kamera neu gestartet – suche die Scheibe …');
+      // mitten in der eigenen Aufnahme: Pfeile, die schon stecken, gehören jetzt zum Bild und werden nicht mehr erkannt
+      if (game && myTurn() && detector.phase === 'throw') toast('Kamera neu gestartet. Stecken schon Pfeile von dieser Aufnahme? Die bitte über „Eingeben“ eintragen – neue Würfe erkennt die Kamera wieder.', 6500);
+      else toast('Kamera neu gestartet – suche die Scheibe …');
     } finally { b.disabled = false; }
   };
   window.DS.updateZoomRow = updateZoomRow;
@@ -1552,7 +1793,10 @@
         try { await track().applyConstraints({ advanced: [{ zoom: hz }] }); hwActual = hz; await sleep(450); }
         catch (_) { hz = hwActual; }
       } else hz = hwCaps ? hwActual : 1;
-      detector.setView(viewFor(zoom, hz), hz);
+      const nv = viewFor(zoom, hz), ov = detector.view;
+      const same = ov && hz === detector.hz && ['x', 'y', 'w', 'h'].every((k) => Math.abs(nv[k] - ov[k]) < 1e-6);
+      if (same) { updateZoomUI(); return; } // nichts verändert: Kalibrierung nicht unnötig umrechnen
+      detector.setView(nv, hz);
       saveCalib();
       invalidate();
       updateZoomUI();
@@ -1601,7 +1845,7 @@
 
   // Raster als fertiger Pfad (wird nur neu berechnet, wenn sich Kalibrierung oder Größe ändern)
   let gridCache = { key: null, path: null, nums: null };
-  function drawGrid(Hinv, W, H, alpha, dpr) {
+  function drawGrid(Hinv, W, H, alpha, dpr, strong) {
     if (!Hinv) return;
     const key = Hinv.join() + ':' + W + ':' + H;
     if (gridCache.key !== key) {
@@ -1618,12 +1862,20 @@
     }
     ctx.save();
     ctx.strokeStyle = `rgba(242,193,78,${alpha})`;
-    ctx.lineWidth = 1.4 * dpr;
+    ctx.lineWidth = (strong ? 2 : 1.4) * dpr;
     ctx.stroke(gridCache.path);
     ctx.fillStyle = `rgba(242,193,78,${Math.min(1, alpha + 0.3)})`;
-    ctx.font = `700 ${13 * dpr}px system-ui`;
+    ctx.font = `${strong ? 800 : 700} ${(strong ? 17 : 13) * dpr}px system-ui`;
     ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
-    for (const [n, x, y] of gridCache.nums) ctx.fillText(n, x, y);
+    for (const [n, x, y] of gridCache.nums) {
+      if (strong) {
+        // Zahlen gut lesbar (dunkler Rand), die 20 hervorgehoben – so sieht man sofort, ob sie richtig liegt
+        ctx.lineWidth = 4 * dpr; ctx.strokeStyle = 'rgba(0,0,0,0.85)'; ctx.strokeText(n, x, y);
+        ctx.fillStyle = n === 20 ? '#ffffff' : 'rgba(242,193,78,1)';
+        if (n === 20) { ctx.save(); ctx.beginPath(); ctx.arc(x, y, 15 * dpr, 0, Math.PI * 2); ctx.fillStyle = 'rgba(229,50,43,0.9)'; ctx.fill(); ctx.restore(); ctx.fillStyle = '#fff'; }
+      }
+      ctx.fillText(n, x, y);
+    }
     ctx.restore();
   }
 
@@ -1650,6 +1902,7 @@
     return { cw, ch };
   }
   function invalidate() { if (!drawPending) { drawPending = true; requestAnimationFrame(draw); } }
+  function invalidateLayout() { layoutKey = ''; invalidate(); } // Kamerabild ist umgezogen (andere Breite)
   function draw() {
     drawPending = false;
     if (!stream) return;
@@ -1662,7 +1915,7 @@
     lastHinv = detector.Hinv;
     if (debug && !calib) drawMask(W, H);
     if (calib) drawCalib(W, H, dpr);
-    else drawGrid(detector.Hinv, W, H, debug ? 0.7 : 0.28, dpr);
+    else drawGrid(detector.Hinv, W, H, debug ? 0.7 : orientCheck ? 0.8 : 0.28, dpr, !!orientCheck);
     tipShown = lastTip && Date.now() - lastTip.t < 3500 && !calib ? lastTip.t : 0;
     if (tipShown) {
       const x = lastTip.u * W, y = lastTip.v * H;
@@ -1690,11 +1943,19 @@
 
   // ---------- Kalibrierung ----------
   const PROMPTS = [
-    'Tippe auf den äußeren Rand des Doppelrings genau mittig über der <b>20</b> (oben)',
-    'Jetzt den äußeren Doppelring-Rand mittig bei der <b>6</b> (rechts)',
-    '… mittig bei der <b>3</b> (unten)',
-    '… mittig bei der <b>11</b> (links)',
+    '<b>1/4</b> Tippe auf den <b>äußeren Rand</b> des Doppelrings, mittig bei der <b>20</b> (oben)',
+    '<b>2/4</b> Jetzt den äußeren Rand mittig bei der <b>6</b> (rechts)',
+    '<b>3/4</b> … mittig bei der <b>3</b> (unten)',
+    '<b>4/4</b> … mittig bei der <b>11</b> (links)',
   ];
+  // kleine Scheibe als Bild: der Punkt, auf den man tippen soll, blinkt
+  function miniBoard(step) {
+    const [x, y] = B.polar(170, [0, 90, 180, 270][step] || 0);
+    return `<svg class="mini-board" viewBox="-235 -235 470 470" aria-hidden="true"><circle r="232" fill="#151515"/>
+      <circle r="170" fill="#d23a33"/><circle r="162" fill="#efe3c6"/><circle r="107" fill="#2f9455"/><circle r="99" fill="#efe3c6"/>
+      <circle r="16" fill="#2f9455"/><circle r="6.4" fill="#d23a33"/><text x="0" y="-196" text-anchor="middle" font-size="44" font-weight="800" fill="#fff">20</text>
+      <circle class="tgt" cx="${x}" cy="${y}" r="28" fill="none" stroke="#fff" stroke-width="13"/><circle cx="${x}" cy="${y}" r="10" fill="#fff"/></svg>`;
+  }
   // mode: 'search' (sucht) | 'review' (automatisch gefunden) | 'manual' (4 Punkte tippen)
   let calib = null;
   const pct = (q) => Math.round(Math.min(1, q / 0.45) * 100);
@@ -1727,21 +1988,27 @@
     h.classList.remove('hidden');
     const slow = calib.mode === 'search' && Date.now() - (calib.since || 0) > 9000;
     if (calib.mode === 'search') h.innerHTML = slow
-      ? 'Suche die Scheibe … Tipp: Licht an, ganze Scheibe ins Bild. Klappt es gar nicht, tippe auf <b>Manuell</b>.'
+      ? 'Suche die Scheibe … Tipp: Licht an, ganze Scheibe ins Bild. Klappt es nicht, tippe auf <b>Selbst markieren</b> – du tippst nur 4 Punkte an.'
       : 'Suche die Scheibe …';
     else if (calib.mode === 'review') h.innerHTML = `Scheibe erkannt ✓ (${pct(calib.quality)} %). Steht die <b>20</b> nicht oben, <b>tippe auf die echte 20</b>.`;
-    else if (calib.pts.length < 4) h.innerHTML = PROMPTS[calib.pts.length];
+    else if (calib.pts.length < 4) h.innerHTML = miniBoard(calib.pts.length) + '<span>' + PROMPTS[calib.pts.length] + '</span>';
     else h.innerHTML = 'Das gelbe Raster muss auf den Drähten liegen. Punkte bei Bedarf ziehen, dann <b>Fertig</b>.';
+    // Hinweis nicht über den Punkt legen, der gerade angetippt werden soll (die 3 liegt unten)
+    h.classList.toggle('at-top', calib.mode === 'manual' && calib.pts.length === 2);
     $('#c-done').disabled = calib.mode === 'search' ? !detector.H : calib.pts.length < 4;
     $('#c-auto').classList.toggle('hidden', calib.mode === 'search');
   }
   // Kalibrierung übernehmen (automatisch gefunden, gedreht oder von Hand gesetzt)
-  function applyCalib(pts, quiet, userOriented) {
+  // refinedQ: Punkte sind schon fein eingepasst (Suche im Hintergrund) – dann nicht nochmal rechnen (spart Zeit am Handy)
+  function applyCalib(pts, quiet, userOriented, refinedQ) {
     if (!D.solveH(pts, D.CAL_DST)) { if (!quiet) toast('Punkte ungültig – bitte neu setzen'); return false; }
     detector.userOriented = !!userOriented;
     detector.setCalibration(pts);
     detector.tipBias = 0; detector.biasSamples = []; detector.rotFix = 0; detector.rotSamples = []; // neue Kameraposition: neu lernen
-    const q = detector.refineCalibration(pts);
+    const q = refinedQ != null ? { quality: refinedQ } : detector.refineCalibration(pts);
+    // frisch im Hintergrund gefunden und verfeinert: beim nächsten Bild nicht gleich nochmal nachmessen
+    // (spart einen spürbaren Hänger; der Auto-Zoom misst danach ohnehin im schärferen Ausschnitt nach)
+    detector.skipRealignOnce = refinedQ != null;
     detector.quality = q ? q.quality : null;
     detector.lost = false; lostSince = 0;
     saveCalib();
@@ -1811,6 +2078,8 @@
   // im Einrichten-Modus gesucht wird – und einmal bei jedem Kamerastart: Die gespeicherte Kalibrierung vom letzten Mal
   // wird nicht blind übernommen (Handy steht oft etwas anders -> Raster rastet sonst eine Zahl daneben ein).
   let searchNow = false, searchFresh = false, searchBusy = false, verifyOn = false, verifyTries = 0, lostTick = 0, lastOrient = null;
+  // Rückt die Suche nichts, wird seltener gesucht (Akku, Rechenzeit) – „Neu suchen“ oder Kamerastart setzen das zurück
+  let searchFails = 0, nextSearchAt = 0, noBoardSince = 0;
   function startVerify() { verifyOn = true; verifyTries = 0; }
   setInterval(() => {
     if (!stream || searchBusy || !detector.rgba) return;
@@ -1822,45 +2091,146 @@
     const lostLong = lostFor > 2500;
     if (lostLong && !inSetup && !searchNow && !verifyOn && ++lostTick % 3) return; // verdeckt (z. B. beim Ziehen): seltener suchen
     if (!(inSetup || !detector.H || lostLong || searchNow || verifyOn)) { maybeAutoZoom(false); return; }
+    if (!searchNow && Date.now() < nextSearchAt) return;
     searchBusy = true;
-    try {
-      const r = detector.autoCalibrate();
-      if (!r) {
-        if (verifyOn) {
-          verifyTries++;
-          if (verifyTries >= 3 && zoom.z > 1.01) { applyZoom({ z: 1, cx: 0.5, cy: 0.5 }, true, true); verifyTries = 0; }
-          else if (verifyTries >= 6) verifyOn = false; // alte Kalibrierung behalten (wird laufend nachgeführt)
-        }
-        if (inSetup) updateCalibHint();
-        else if (!detector.H) setCamStatus('Suche die Scheibe … (ganze Scheibe ins Bild, Licht an)');
-        return;
-      }
-      const prev = detector.calib;
-      // Bisherige Ausrichtung nur nutzen, wenn sie verlässlich ist: vom Nutzer angetippt oder gerade erst verloren
-      const usePrev = prev && !searchFresh && (detector.userOriented || lostLong);
-      const o = detector.orientPts(r.pts, { upAngle: upAngle(), prev: usePrev ? prev : null });
-      lastOrient = { how: o.how, up: upAngle(), t: Date.now() };
-      const pts = o.pts;
-      const hadCalib = !!detector.H;
-      const checkOnly = verifyOn && hadCalib && !lostLong && !searchNow && !inSetup;
-      verifyOn = false; searchNow = false; searchFresh = false;
-      if (checkOnly && !calFromOld) {
-        // passt die alte Kalibrierung (gleiche Lage, gleiche 20, gleich gut)? Dann bleibt sie – kein Springen
-        const moved = Math.max(...pts.map((p, i) => Math.hypot(p[0] - prev[i][0], p[1] - prev[i][1])));
-        if (moved < 0.012 && (detector.quality || 0) >= r.quality - 0.03) { maybeAutoZoom(true); return; }
-      }
-      calFromOld = false;
-      if (!applyCalib(pts, true, o.how === 'vorher' && detector.userOriented)) return;
-      if (inSetup) {
-        calib.pts = detector.calib.slice(); calib.quality = detector.quality || r.quality; calib.mode = 'review';
-        updateCalibHint();
-        toast('Scheibe erkannt ✓ – steht die 20 oben?');
-      } else if (!checkOnly || !hadCalib) toast(hadCalib && lostLong ? 'Scheibe wiedergefunden ✓' : 'Scheibe erkannt ✓ – los geht’s!');
-      setTimeout(() => showQuality(false), 300);
-      setCamStatus('Bereit');
-      if (!inSetup) setTimeout(() => maybeAutoZoom(true), 200);
-    } finally { searchBusy = false; }
+    const started = { lostLong, verify: verifyOn, now: searchNow };
+    detector.autoCalibrateAsync()
+      .then((r) => onSearchResult(r, started))
+      .catch((e) => console.warn('Scheibensuche', e))
+      .finally(() => { searchBusy = false; });
   }, 600);
+
+  function onSearchResult(r, started) {
+    if (!stream) return;
+    const inSetup = calib && calib.mode === 'search';
+    if (calib && !inSetup) return; // inzwischen wird von Hand kalibriert
+    if (!r) {
+      searchFails++;
+      // nach Fehlversuchen seltener suchen: 0,6 s … höchstens 4 s Pause (beim Einrichten höchstens 1,5 s)
+      nextSearchAt = Date.now() + Math.min(inSetup ? 1500 : 4000, 250 * searchFails);
+      searchNow = false;
+      if (verifyOn) {
+        verifyTries++;
+        if (verifyTries >= 3 && zoom.z > 1.01) { applyZoom({ z: 1, cx: 0.5, cy: 0.5 }, true, true); verifyTries = 0; }
+        else if (verifyTries >= 6) verifyOn = false; // alte Kalibrierung behalten (wird laufend nachgeführt)
+      }
+      if (inSetup) updateCalibHint();
+      else if (!detector.H) setCamStatus('Suche die Scheibe … (ganze Scheibe ins Bild, Licht an)');
+      updateCamHelp();
+      return;
+    }
+    searchFails = 0; nextSearchAt = 0;
+    const lostFor = detector.H && detector.lost && lostSince ? Date.now() - lostSince : 0;
+    const lostLong = started.lostLong || lostFor > 2500;
+    const prev = detector.calib;
+    // Bisherige Ausrichtung nur nutzen, wenn sie verlässlich ist: vom Nutzer angetippt oder gerade erst verloren
+    const usePrev = prev && !searchFresh && (detector.userOriented || lostLong);
+    const o = detector.orientPts(r.pts, { upAngle: upAngle(), prev: usePrev ? prev : null });
+    lastOrient = { how: o.how, up: upAngle(), t: Date.now() };
+    const pts = o.pts;
+    const hadCalib = !!detector.H;
+    const checkOnly = verifyOn && hadCalib && !lostLong && !searchNow && !inSetup;
+    verifyOn = false; searchNow = false; searchFresh = false;
+    if (checkOnly && !calFromOld) {
+      // passt die alte Kalibrierung (gleiche Lage, gleiche 20, gleich gut)? Dann bleibt sie – kein Springen
+      const moved = Math.max(...pts.map((p, i) => Math.hypot(p[0] - prev[i][0], p[1] - prev[i][1])));
+      if (moved < 0.012 && (detector.quality || 0) >= r.quality - 0.03) { detector.colorMode = r.mode; maybeAutoZoom(true); updateCamHelp(); return; }
+    }
+    calFromOld = false;
+    detector.colorMode = r.mode || 0; // Farbaufbereitung, mit der die Scheibe gefunden wurde (z. B. Weißabgleich bei warmem Licht)
+    const keepOrient = o.how === 'vorher' && detector.userOriented;
+    if (!applyCalib(pts, true, keepOrient, r.quality)) return;
+    noBoardSince = 0;
+    if (inSetup) {
+      calib.pts = detector.calib.slice(); calib.quality = detector.quality || r.quality; calib.mode = 'review';
+      updateCalibHint();
+      toast('Scheibe erkannt ✓ – steht die 20 oben?');
+    } else {
+      if (!checkOnly || !hadCalib) toast(hadCalib && lostLong ? 'Scheibe wiedergefunden ✓' : 'Scheibe erkannt ✓ – los geht’s!');
+      // neu gefunden und die 20 nicht vom Nutzer bestätigt: kurz nachfragen, ob die Zahlen stimmen
+      if (!keepOrient && (!hadCalib || !checkOnly)) startOrientCheck();
+    }
+    lockAfterFound();
+    setTimeout(() => showQuality(false), 300);
+    setCamStatus('Bereit');
+    updateCamHelp();
+    if (!inSetup) setTimeout(() => maybeAutoZoom(true), 200);
+  }
+  window.DS.searchInfo = () => ({ fails: searchFails, lastMs: detector.searchMs || null, busy: searchBusy });
+
+  // ---------- Belichtung erst fixieren, wenn die Scheibe gefunden ist ----------
+  let camLocked = false, lockTimer = null;
+  function lockAfterFound() {
+    if (settings.lockCam === false || camLocked) return;
+    clearTimeout(lockTimer);
+    lockTimer = setTimeout(async () => {
+      if (stream && detector.H && !detector.lost && !camLocked) camLocked = await lockCamera(true);
+    }, 1500);
+  }
+
+  // ---------- Hilfe, wenn die Scheibe nicht gefunden wird (im Spiel und in Lektionen) ----------
+  function updateCamHelp() {
+    const el = $('#cam-help');
+    if (!el) return;
+    const t = Date.now();
+    const found = !!detector.H && !detector.lost;
+    if (!stream || found) noBoardSince = 0;
+    else if (!noBoardSince) noBoardSince = t;
+    const wait = detector.H ? 15000 : 8000; // nie gefunden: nach 8 s helfen, verloren: nach 15 s
+    const on = !!stream && !calib && !found && !!noBoardSince && t - noBoardSince > wait && (screen === 'game' || screen === 'learnplay');
+    el.classList.toggle('hidden', !on);
+    // fehlt die Scheibe lange, Belichtung wieder freigeben (die Kamera soll sich an das Licht anpassen können)
+    if (camLocked && !found && noBoardSince && t - noBoardSince > 10000) { camLocked = false; lockCamera(false); }
+  }
+  setInterval(updateCamHelp, 1000);
+  $('#ch-manual').onclick = () => { $('#cam-help').classList.add('hidden'); endOrientCheck(false); startCalibration(); startManual(); };
+  $('#ch-tips').onclick = () => $('#ch-tiplist').classList.toggle('hidden');
+
+  // ---------- Stimmt die 20? (nach dem automatischen Finden) ----------
+  // Das Rot/Grün-Muster wiederholt sich alle 36°, deshalb kann die Suche die 20 auf ein anderes rotes Feld legen.
+  // Kurz nachfragen: Raster mit Zahlen deutlich zeigen, drehen per ↺/↻ oder einfach im Bild auf die echte 20 tippen.
+  let orientCheck = null;
+  function startOrientCheck() {
+    if (!(screen === 'game' || screen === 'learnplay') || calib || !detector.calib) return;
+    orientCheck = { until: Date.now() + 20000 };
+    $('#cam-orient').classList.remove('hidden');
+    invalidate();
+  }
+  function endOrientCheck(confirmed) {
+    if (!orientCheck) return;
+    orientCheck = null;
+    $('#cam-orient').classList.add('hidden');
+    if (confirmed && detector.calib) { detector.userOriented = true; saveCalib(); }
+    invalidate();
+  }
+  setInterval(() => { if (orientCheck && (Date.now() > orientCheck.until || !stream || !detector.H || calib)) endOrientCheck(false); }, 500);
+  // Tipp ins Bild -> um wie viele 36°-Schritte muss die 20 wandern? (null = neben die Scheibe getippt)
+  function tapSteps(pts, uv) {
+    const Hi2b = D.solveH(pts, D.CAL_DST);
+    if (!Hi2b) return null;
+    const [bx, by] = D.applyH(Hi2b, uv[0], uv[1]);
+    if (Math.hypot(bx, by) > 240) return null;
+    return Math.round((Math.atan2(bx, -by) * 180) / Math.PI / 36) % 10;
+  }
+  function turnBoard(deg) {
+    if (!detector.calib || !deg) return;
+    const turned = window.BoardFinder.rotate(detector.calib, deg);
+    const ref = detector.refineCalibration(turned);
+    applyCalib(ref && ref.quality > 0.1 ? ref.pts : turned, true, true);
+    if (orientCheck) orientCheck.until = Date.now() + 20000;
+    invalidate();
+  }
+  window.DS.turnBoard = turnBoard;
+  $('#co-left').onclick = () => turnBoard(-36);
+  $('#co-right').onclick = () => turnBoard(36);
+  $('#co-ok').onclick = () => { endOrientCheck(true); toast('Super – los geht’s! 🎯'); };
+  canvas.addEventListener('click', (e) => {
+    if (!orientCheck || calib || !detector.calib) return;
+    const k = tapSteps(detector.calib, toUV(e));
+    if (k == null) return;
+    if (k) { turnBoard(k * 36); toast('Gedreht – stimmt die 20 jetzt? Dann „✓ Passt“.'); }
+    else toast('Die 20 liegt schon dort ✓');
+  });
 
   // ---------- Automatischer Zoom auf die Scheibe ----------
   // Die Scheibe (mit Platz für herausragende Pfeile) soll das Bild füllen: genauer und weniger Rechenarbeit.
@@ -1942,8 +2312,12 @@
 
   // manuell gesetzte Punkte an den Farbringen „einrasten“
   function snapManual() {
-    const r = detector.refineCalibration(calib.pts);
-    if (r && r.quality > 0.15) { calib.pts = r.pts; calib.quality = r.quality; toast('Punkte an den Ringen ausgerichtet ✓'); }
+    const r = detector.refineCalibrationBest ? detector.refineCalibrationBest(calib.pts) : detector.refineCalibration(calib.pts);
+    if (r && r.quality > 0.15) {
+      calib.pts = r.pts; calib.quality = r.quality;
+      if (r.mode != null) detector.colorMode = r.mode;
+      toast('Punkte an den Ringen ausgerichtet ✓');
+    }
   }
 
   function toUV(e) {
@@ -1968,7 +2342,10 @@
       if (bd <= 40) calib.drag = best;
       else if (calib.mode === 'review') {
         // auf die echte 20 getippt -> Raster drehen, neu einpassen und gleich übernehmen
-        const turned = window.BoardFinder.reorient(calib.pts, uv);
+        const k = tapSteps(calib.pts, uv);
+        if (k == null) return;
+        if (!k) { toast('Die 20 liegt schon dort ✓'); return; }
+        const turned = window.BoardFinder.rotate(calib.pts, k * 36);
         const ref = detector.refineCalibration(turned);
         calib.pts = ref && ref.quality > 0.1 ? ref.pts : turned;
         applyCalib(calib.pts, true, true);
@@ -2338,6 +2715,10 @@
     get open() { return !!(ws && ws.readyState === 1); },
     authed: false,
     keep: new Set(), // weitere Gründe, die Verbindung zu halten (gekoppelte Geräte)
+    rtt: null,        // geglättete Antwortzeit des Servers (ms)
+    // Noch viel unterwegs (große Kamerabilder)? Dann lieber kein weiteres Bild schicken – Würfe sollen vorne bleiben
+    queued: () => (ws && ws.readyState === 1 ? ws.bufferedAmount || 0 : 0),
+    slow: () => netState.weak,
   };
   window.DS.net = net;
   net.emit = (t, m) => emitNet(t, m);
@@ -2361,7 +2742,9 @@
       net.authed = false;
       sock.onopen = async () => {
         clearInterval(pingTimer);
-        pingTimer = setInterval(() => send({ t: 'ping' }, true), 25000);
+        netState.missed = 0; netState.sent = null;
+        pingTimer = setInterval(pingNow, 1000);
+        netState.closedAt = 0;
         try { await ensureAuth(); } catch (_) {}
         connecting = null;
         resolve(net.authed);
@@ -2373,6 +2756,7 @@
         if (ws !== sock) return;
         ws = null; net.authed = false; connecting = null;
         clearInterval(pingTimer);
+        netState.closedAt = Date.now(); netState.sent = null;
         emitNet('close');
         if (needsConnection()) {
           if ((mode === 'online' && room) || tourn || queueing) toast('Verbindung weg – verbinde neu …');
@@ -2382,25 +2766,93 @@
     });
     return connecting;
   }
-  // Anmeldung beim Server (er prüft das Konto selbst)
+  // ---------- Verbindungsqualität: Antwortzeit messen, bei schwachem Internet Hinweis zeigen ----------
+  const netState = { rtts: [], weak: false, missed: 0, sent: null, seq: 0, lastPing: 0, closedAt: 0 };
+  function pingNow() {
+    if (!(ws && ws.readyState === 1)) return;
+    const t = Date.now();
+    if (netState.sent && t - netState.sent.t > 4000) { netState.missed++; netState.sent = null; updateNetWarn(); } // keine Antwort
+    const every = needsConnection() ? 5000 : 25000; // im Online-Spiel öfter messen
+    if (netState.sent || t - netState.lastPing < every) return;
+    netState.lastPing = t;
+    netState.sent = { id: ++netState.seq, t };
+    send({ t: 'ping', id: netState.seq }, true);
+  }
+  function onPong(m) {
+    const s = netState.sent;
+    if (!s || (m.id != null && m.id !== s.id)) return;
+    netState.sent = null; netState.missed = 0;
+    const rtt = Date.now() - s.t;
+    netState.rtts.push(rtt); if (netState.rtts.length > 5) netState.rtts.shift();
+    net.rtt = Math.round(netState.rtts.reduce((a, b) => a + b, 0) / netState.rtts.length);
+    updateNetWarn();
+  }
+  function updateNetWarn() {
+    const el = $('#net-warn');
+    if (!el) return;
+    const c = navigator.connection || {};
+    const offline = navigator.onLine === false;
+    const sorted = netState.rtts.slice().sort((a, b) => a - b), med = sorted.length ? sorted[sorted.length >> 1] : 0;
+    // schwach: Antworten dauern lange, bleiben aus, oder das Handy meldet sehr langsames Netz
+    const weak = !offline && (med > 650 || netState.missed >= 2 || ['slow-2g', '2g'].includes(c.effectiveType));
+    netState.weak = weak || offline;
+    const reconnecting = needsConnection() && !(ws && ws.readyState === 1) && netState.closedAt && Date.now() - netState.closedAt > 2500;
+    const show = needsConnection() && (offline || weak || reconnecting);
+    el.classList.toggle('hidden', !show);
+    if (!show) return;
+    el.innerHTML = offline ? '📵 <b>Kein Internet</b> – Verbindung prüfen'
+      : reconnecting ? '🔄 <b>Verbindung unterbrochen</b> – verbinde neu …'
+        : `📶 <b>Schwaches Internet</b> – Würfe kommen verzögert an${net.rtt ? ` (${net.rtt} ms)` : ''}`;
+  }
+  window.addEventListener('online', updateNetWarn);
+  window.addEventListener('offline', updateNetWarn);
+  setInterval(updateNetWarn, 2000);
+
+  // Anmeldung beim Server (er prüft das Konto selbst). Klappt es nicht, steht in authFail warum:
+  // 'netz' (Google/Internet nicht erreichbar), 'konto' (Anmeldung wirklich ungültig), 'server' (Server antwortet nicht)
+  let authFail = null, lastAuthErr = '';
   async function ensureAuth() {
     const A = window.Account;
     if (net.authed) return true;
     if (!A || !A.user || !A.getToken) return false;
-    let token = null;
-    try { token = await A.getToken(); } catch (_) {}
-    if (!token || !(ws && ws.readyState === 1)) return false;
-    return new Promise((resolve) => {
-      const done = (v) => { if (authWaiter === done) authWaiter = null; resolve(v); };
-      authWaiter = done;
-      send({ t: 'auth', token, name: settings.name || A.user.name }, true);
-      setTimeout(() => done(net.authed), 8000);
-    });
+    for (let round = 0; round < 2; round++) {
+      // Schlüssel (Token) von Google holen – bei Netzproblemen bis zu 3× probieren, beim 2. Durchgang frisch erzwingen
+      let token = null, code = '';
+      for (let i = 0; i < 3 && !token; i++) {
+        try { token = await A.getToken(round > 0 || i === 2); } catch (e) { code = String((e && (e.code || e.message)) || ''); }
+        if (!token && i < 2) await sleep(700 * (i + 1));
+      }
+      if (!token) {
+        authFail = /user-token-expired|invalid-user-token|user-disabled|user-not-found|requires-recent-login/i.test(code) ? 'konto' : 'netz';
+        return false;
+      }
+      if (!(ws && ws.readyState === 1)) { authFail = 'server'; return false; }
+      lastAuthErr = '';
+      const ok = await new Promise((resolve) => {
+        const done = (v) => { if (authWaiter === done) authWaiter = null; resolve(v); };
+        authWaiter = done;
+        send({ t: 'auth', token, name: settings.name || A.user.name }, true);
+        setTimeout(() => done(net.authed), 15000);
+      });
+      if (ok) { authFail = null; return true; }
+      if (window.DS.bannedMsg) { authFail = 'bann'; return false; }
+      // abgelaufen (z. B. falsch gehende Uhr am Handy) oder ungültig: einmal mit ganz frischem Schlüssel probieren
+      if (!/abgelaufen|ungültig|Zeit/i.test(lastAuthErr)) { authFail = lastAuthErr ? 'konto' : 'server'; return false; }
+    }
+    authFail = 'konto';
+    return false;
   }
+  function authFailMsg() {
+    if (window.DS.bannedMsg) return window.DS.bannedMsg;
+    if (authFail === 'netz') return 'Keine Verbindung zu Google – bitte Internet prüfen und nochmal tippen.';
+    if (authFail === 'server') return 'Der Server antwortet gerade nicht – bitte gleich nochmal versuchen.';
+    return 'Deine Anmeldung ist abgelaufen – bitte im Profil kurz ab- und wieder anmelden.';
+  }
+  window.DS.authFailMsg = authFailMsg;
   // online-fähig? (verbunden + angemeldet)
   async function goOnline() {
-    try { await connect(); } catch (e) { toast(e.message); return false; }
-    if (!(await ensureAuth())) { toast(window.DS.bannedMsg || 'Anmeldung beim Server fehlgeschlagen – bitte neu anmelden.', window.DS.bannedMsg ? 9000 : 4500); return false; }
+    try { await connect(); } catch (e) { toast(navigator.onLine === false ? 'Kein Internet – bitte Verbindung prüfen.' : 'Keine Verbindung zum Server – bitte nochmal versuchen.'); return false; }
+    if (!(await ensureAuth())) { toast(authFailMsg(), window.DS.bannedMsg ? 9000 : 6000); return false; }
     return true;
   }
 
@@ -2428,9 +2880,17 @@
         break;
       case 'autherr':
         net.authed = false;
-        if (m.banned) window.DS.bannedMsg = m.msg;
+        lastAuthErr = String(m.msg || '');
+        if (m.banned) { window.DS.bannedMsg = m.msg; toast(m.msg, 9000); }
         if (authWaiter) authWaiter(false);
-        toast(m.msg, m.banned ? 9000 : 5000);
+        break;
+      case 'pong':
+        onPong(m);
+        break;
+      case 'needcam':
+        toast(m.msg || 'Online nur mit Kamera – bitte Kamera einschalten.', 5000);
+        if (!onlineCamOk() && !inPre()) camCheck(() => {});
+        else if (inPre()) renderPre();
         break;
       case 'banned':
         window.DS.bannedMsg = m.msg;
@@ -2559,11 +3019,59 @@
     settings.name = n; saveSettings();
     return n;
   }
+  // ---------- Online nur mit Kamera: Kamera-Check vor dem Spiel ----------
+  function onlineCamOk() {
+    const rc = window.DS.remoteCam;
+    if (!stream && rc && rc.active && rc.active()) return !!(rc.ready !== false); // Handy als Kamera am Laptop
+    return !!stream && !!detector.H && !detector.lost;
+  }
+  window.DS.onlineCamOk = onlineCamOk;
+  // true = vor dem Online-Spiel erst die Kamera prüfen (Server kann die Pflicht mit CAM_REQUIRED=0 abschalten)
+  const camMissing = () => window.DS.camRequired !== false && !onlineCamOk();
+  let ccNext = null, ccTimer = null, ccReadySince = 0;
+  function camCheck(next) {
+    if (onlineCamOk()) { next(); return; }
+    ccNext = next;
+    ccReadySince = 0;
+    const d = $('#dlg-camcheck');
+    if (!d.open) d.showModal();
+    placeCamPanel();
+    if (!stream && !(window.DS.remoteCam && window.DS.remoteCam.active())) camOn().then(ccUpdate);
+    clearInterval(ccTimer);
+    ccTimer = setInterval(ccUpdate, 400);
+    ccUpdate();
+  }
+  window.DS.camCheck = camCheck;
+  function ccUpdate() {
+    const d = $('#dlg-camcheck');
+    if (!d.open) { clearInterval(ccTimer); return; }
+    const ok = onlineCamOk();
+    const st = $('#cc-state');
+    st.classList.toggle('ok', ok);
+    st.textContent = ok ? '✓ Scheibe erkannt – bereit!' : !stream ? 'Kamera ist aus – tippe auf „Kamera starten“' : 'Suche die Scheibe … (ganze Scheibe ins Bild, Licht an)';
+    $('#cc-go').disabled = !ok;
+    // bereit: nach kurzem Moment automatisch weiter (ein Tipp weniger)
+    if (ok) { if (!ccReadySince) ccReadySince = Date.now(); else if (Date.now() - ccReadySince > 1500) ccClose(true); }
+    else ccReadySince = 0;
+  }
+  function ccClose(go) {
+    clearInterval(ccTimer);
+    const d = $('#dlg-camcheck');
+    if (d.open) d.close();
+    placeCamPanel();
+    const n = ccNext; ccNext = null;
+    if (go && n) n();
+  }
+  $('#cc-go').onclick = () => ccClose(true);
+  $('#cc-cancel').onclick = () => ccClose(false);
+  $('#dlg-camcheck').addEventListener('cancel', (e) => { e.preventDefault(); ccClose(false); });
+
   let qScore = 501;
   $('#q-score').onclick = (e) => { const b = e.target.closest('button[data-v]'); if (!b) return; qScore = Number(b.dataset.v); $$('#q-score button').forEach((x) => x.classList.toggle('on', x === b)); };
   $('#on-quick').onclick = async () => {
     const name = getName(); if (!name) return;
     if (!requireAccount('Online-Spiele', () => $('#go-online').click())) return;
+    if (camMissing()) return camCheck(() => $('#on-quick').click());
     if (!(await goOnline())) return;
     queueing = { startScore: qScore };
     $('#queue-info').textContent = `${qScore} · Double-Out`;
@@ -2575,6 +3083,7 @@
   $('#on-create').onclick = async () => {
     const name = getName(); if (!name) return;
     if (!requireAccount('Online-Spiele', () => $('#go-online').click())) return;
+    if (camMissing()) return camCheck(() => $('#on-create').click());
     if (!(await goOnline())) return;
     mode = 'online'; send({ t: 'create', name });
   };
@@ -2583,6 +3092,7 @@
     const code = $('#on-code').value.trim().toUpperCase();
     if (code.length !== 4) return toast('Der Code hat 4 Zeichen');
     if (!requireAccount('Online-Spiele', () => { $('#go-online').click(); $('#on-code').value = code; })) return;
+    if (camMissing()) return camCheck(() => $('#on-join').click());
     if (!(await goOnline())) return;
     mode = 'online'; send({ t: 'join', code, name });
   };
@@ -2646,27 +3156,47 @@
     const rc = window.DS.remoteCam;
     if (!(stream && canvas.width) && !(rc && rc.active() && rc.frameFresh())) return false;
     if ((window.DS.linkCount || 0) > 0) return true;
-    if (mode !== 'online' || !room || !game) return false;
+    if (mode !== 'online' || !room) return false;
     if (room.pre) return true; // vor dem Spiel sieht der Gegner deine Scheibe (fair ausbullen)
+    if (!game) return false;
     if (myTurn() && !game.finished) { myTurnEnd = Date.now(); return true; }
     return Date.now() - myTurnEnd < 4000; // kurz nach der Aufnahme: Pfeile stecken noch, Gegner kann prüfen
   }
   // Kamerabild (gleicher Ausschnitt wie am Handy) + Raster/Treffer-Ebene darüber als JPEG
-  function snapshot(w = 400, q = 0.6) {
+  // Bild der Scheibe als JPEG. crop: nur die Scheibe (mit Zahlenring) – so ist sie auf Laptop/Gegner-Ansicht groß und scharf
+  function boardCropBox() {
+    if (!detector.Hinv) return null;
+    let u0 = 1, v0 = 1, u1 = 0, v1 = 0;
+    for (let a = 0; a < 360; a += 15) {
+      const [u, v] = D.applyH(detector.Hinv, ...B.polar(255, a));
+      u0 = Math.min(u0, u); v0 = Math.min(v0, v); u1 = Math.max(u1, u); v1 = Math.max(v1, v);
+    }
+    u0 = Math.max(0, u0); v0 = Math.max(0, v0); u1 = Math.min(1, u1); v1 = Math.min(1, v1);
+    if (u1 - u0 < 0.15 || v1 - v0 < 0.15) return null;
+    return { u0, v0, u1, v1 };
+  }
+  function snapshot(w = 400, q = 0.6, crop = false) {
     if (!stream || !canvas.width) return null;
-    const h = Math.round((w * canvas.height) / canvas.width);
+    const bx = crop ? boardCropBox() : null;
+    const box = bx || { u0: 0, v0: 0, u1: 1, v1: 1 };
+    const bw = box.u1 - box.u0, bh = box.v1 - box.v0;
+    const ar = (bh * canvas.height) / (bw * canvas.width); // Höhe : Breite des Ausschnitts
+    let h = Math.round(w * ar);
+    if (h > w) { h = w; w = Math.max(1, Math.round(w / ar)); } // längste Seite = w (auch bei Hochformat)
     if (shot.width !== w || shot.height !== h) { shot.width = w; shot.height = h; }
     const sc = shot.getContext('2d'), v = detector.view, vw = video.videoWidth, vh = video.videoHeight;
-    if (vw) sc.drawImage(video, v.x * vw, v.y * vh, v.w * vw, v.h * vh, 0, 0, w, h);
-    sc.drawImage(canvas, 0, 0, w, h);
+    if (vw) sc.drawImage(video, (v.x + box.u0 * v.w) * vw, (v.y + box.v0 * v.h) * vh, bw * v.w * vw, bh * v.h * vh, 0, 0, w, h);
+    sc.drawImage(canvas, box.u0 * canvas.width, box.v0 * canvas.height, bw * canvas.width, bh * canvas.height, 0, 0, w, h);
     try { return shot.toDataURL('image/jpeg', q); } catch (_) { return null; }
   }
   window.DS.snapshot = snapshot;
   function sendFrame() {
     if (!wantFrames()) return;
-    // Laptop ohne eigene Kamera: das Bild vom Kamera-Handy weitergeben
+    if (net.queued() > 96e3) return; // Verbindung kommt nicht nach: dieses Bild auslassen (Würfe haben Vorrang)
+    // Laptop ohne eigene Kamera: das Bild vom Kamera-Handy weitergeben (verkleinert, falls es groß ist)
     const rc = window.DS.remoteCam;
-    const img = stream ? snapshot() : rc && rc.frameFresh() ? rc.frame : null;
+    const weak = net.slow();
+    const img = stream ? snapshot(weak ? 300 : 400, weak ? 0.5 : 0.6, true) : rc && rc.frameFresh() ? rc.frameSmall || null : null;
     if (!img) return;
     send({ t: 'frame', img, dart: pendingDart }, true);
     pendingDart = null;
@@ -2700,6 +3230,7 @@
     if (tourn && tourn.fmt === b.dataset.fmt && tourn.status !== 'done') { renderTLobby(); show('tlobby'); return; }
     if (tourn && tourn.status !== 'done') return toast('Du bist schon in einem Turnier.');
     if (!requireAccount('Turniere', () => $('#go-tourn').click())) return;
+    if (camMissing()) return camCheck(() => b.click());
     if (!(await goOnline())) return;
     if (tourn && tourn.status === 'done') leaveTourn(false);
     send({ t: 'tjoin', fmt: b.dataset.fmt, name: settings.name || (window.Account.user && window.Account.user.name) });
@@ -2709,6 +3240,7 @@
     if (tourn && tourn.fmt === 'weekly' && tourn.status !== 'done') { renderTLobby(); show('tlobby'); return; }
     if (tourn && tourn.status !== 'done') return toast('Du bist schon in einem anderen Turnier.');
     if (!requireAccount('Turniere', () => $('#go-tourn').click())) return;
+    if (camMissing()) return camCheck(() => window.DS.joinWeekly());
     if (!(await goOnline())) return;
     if (tourn && tourn.status === 'done') leaveTourn(false);
     send({ t: 'tjoin', fmt: 'weekly', name: settings.name || (window.Account.user && window.Account.user.name) });

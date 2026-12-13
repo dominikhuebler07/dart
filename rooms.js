@@ -27,6 +27,12 @@ function createRooms(opts = {}) {
   const TURN_TIMEOUT = opts.turnTimeout != null ? opts.turnTimeout : 150e3;  // so lange am Zug ohne Wurf = Aufgabe
   // Vor dem Spiel (online): „Gegner gefunden“ → 15 s vorbereiten → Ausbullen (näher am Bull beginnt)
   const BULL_OFF = !!opts.bullOff;
+  // Online nur mit Kamera: Würfe eintragen (auch von Hand) geht nur, wenn vom Spieler in den letzten 30 s ein
+  // Kamerabild kam. Sonst könnte jeder irgendwelche Zahlen eintippen.
+  const CAM_REQUIRED = !!opts.camRequired;
+  const CAM_GRACE = opts.camGrace != null ? opts.camGrace : 30e3;
+  const camOk = (room, id) => !CAM_REQUIRED || (room.lastFrame && now() - (room.lastFrame.get(id) || 0) < CAM_GRACE);
+  const noCam = (ws) => send(ws, { t: 'needcam', msg: '📷 Online spielst du nur mit Kamera – bitte Kamera einschalten und auf die Scheibe richten.' });
   const FOUND_MS = opts.foundMs != null ? opts.foundMs : 3500;
   const PREP_MS = opts.prepMs != null ? opts.prepMs : 15e3;
   const BULL_MS = opts.bullMs != null ? opts.bullMs : 60e3;
@@ -596,7 +602,9 @@ function createRooms(opts = {}) {
     const wasCam = room.lastFrame.has(id) && t - room.lastFrame.get(id) < 8000;
     room.lastFrame.set(id, t);
     const msg = { t: 'frame', from: id, img, dart: f.dart };
-    for (const [pid, s] of room.sockets) if (pid !== id) send(s, msg);
+    // Kommt ein Gegner mit dem Empfangen nicht nach (schwaches Internet), Bilder auslassen – sonst stauen sich
+    // Spielzüge hinter großen Bildern und alles kommt verzögert an
+    for (const [pid, s] of room.sockets) if (pid !== id && !(s.bufferedAmount > 400e3)) send(s, msg);
     if (!wasCam) broadcast(room); // „Kamera an“ bei den anderen anzeigen
   }
 
@@ -641,8 +649,8 @@ function createRooms(opts = {}) {
     if (m.t[0] === 't' && ['tlist', 'tjoin', 'trejoin', 'tleave'].includes(m.t)) return handleT(ws, m);
 
     switch (m.t) {
-      case 'ping':
-        return send(ws, { t: 'pong' });
+      case 'ping': // Antwortzeit messen (Anzeige „Schwaches Internet“)
+        return send(ws, { t: 'pong', id: Number.isFinite(m.id) ? m.id : undefined });
 
       case 'create': {
         if (!ws.user) return needAuth();
@@ -706,6 +714,7 @@ function createRooms(opts = {}) {
       case 'report':
         return report(ws, room, m);
       case 'bull':
+        if (room && !m.miss && !camOk(room, id)) return noCam(ws);
         return bullThrow(ws, room, id, m);
       case 'start':
         if (room.kind !== 'friends') return;
@@ -718,10 +727,12 @@ function createRooms(opts = {}) {
         return changed();
       case 'dart':
         if (!isCurrent || room.forfeit) return err('Du bist nicht dran.');
+        if (!camOk(room, id)) return noCam(ws);
         if (Game.addDart(g, m.dart)) changed();
         return;
       case 'set':
         if (!isCurrent || room.forfeit) return err('Du bist nicht dran.');
+        if (!camOk(room, id)) return noCam(ws);
         if (Game.setDart(g, Number(m.index), m.dart)) changed();
         return;
       case 'remove':
@@ -736,6 +747,7 @@ function createRooms(opts = {}) {
         const host = room.kind === 'friends' && id === room.hostId;
         const allowed = isCurrent || host || (!g.turn.darts.length && g.players[prevIdx].id === id);
         if (!allowed) return err('Du darfst diesen Pfeil nicht ändern.');
+        if (!camOk(room, id)) return noCam(ws);
         if (Game.correct(g, m.index == null ? null : Number(m.index), m.dart)) changed();
         return;
       }
@@ -745,6 +757,7 @@ function createRooms(opts = {}) {
         const tp = g.players[Number(m.pi)];
         if (!tp) return;
         if (tp.id !== id && !(room.kind === 'friends' && id === room.hostId)) return err('Du darfst nur deine eigenen Pfeile ändern.');
+        if (!camOk(room, id)) return noCam(ws);
         const r = Game.editHistory(g, m.pi, m.hi, m.di, m.dart);
         if (r === 'win') return err('Damit wäre das Spiel schon früher entschieden – das geht so nicht.');
         if (r) changed();

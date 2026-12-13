@@ -28,16 +28,74 @@
     sync = { state: 'pending', msg: '' };
     cloudTimer = setTimeout(pushCloud, 2500);
   }
+  // Statistik sichern (Firebase). Klappt die Rangliste nicht, bleibt die Statistik trotzdem gesichert.
+  let lbNoAv = LS.get('ds.lbNoAv', false); // Regeln kennen das Profilbild-Feld noch nicht -> ohne schicken
   async function pushCloud() {
+    if (!user) return;
     try {
       await acct().saveStats(stats);
-      await acct().saveLeaderboard(S.leaderboardEntry(stats, user.name, user.photo));
       sync = { state: 'ok', msg: '' };
     } catch (e) {
-      sync = { state: 'error', msg: e.message };
+      sync = { state: 'error', msg: navigator.onLine === false || /network|offline|unavailable/i.test(e.message || '') ? 'Kein Internet – wird später gesichert' : e.message };
+      if (current === 'profile') renderProfile();
+      return;
+    }
+    const av = lbNoAv ? null : myAv();
+    try { await acct().saveLeaderboard(S.leaderboardEntry(stats, user.name, user.photo, av)); }
+    catch (e) {
+      if (av && /permission|insufficient/i.test(e.message || '')) {
+        lbNoAv = true; LS.set('ds.lbNoAv', true);
+        try { await acct().saveLeaderboard(S.leaderboardEntry(stats, user.name, user.photo)); } catch (e2) { console.warn('Rangliste', e2); }
+      } else console.warn('Rangliste', e);
     }
     if (current === 'profile') renderProfile();
   }
+  // Nicht gesichert (z. B. kein Internet)? Später von selbst nochmal versuchen
+  window.addEventListener('online', () => { if (sync.state === 'error') scheduleCloud(); });
+  setInterval(() => { if (sync.state === 'error' && navigator.onLine !== false) scheduleCloud(); }, 60e3);
+
+  // ---------- Profilbild: Symbol aus einer festen Auswahl (oder das Google-Foto) ----------
+  const AVATARS = ['🎯', '🏹', '🦅', '🐺', '🦁', '🐯', '🐻', '🦊', '🐼', '🐸', '🦈', '🐉', '🔥', '⚡', '👑', '💎', '🚀', '⭐', '🍀', '🎸', '🤠', '😎', '🥷', '🧙', '🍺', '🎄', '⚽', '🏆'];
+  function myAv() { return user ? LS.get('ds.av.' + user.uid, null) : null; }
+  function avatarHTML(o) {
+    const av = o && o.av && AVATARS.includes(o.av) ? o.av : null;
+    if (av) return `<span class="av-emoji">${av}</span>`;
+    if (o && safePhoto(o.photo)) return `<img src="${esc(o.photo)}" alt="" referrerpolicy="no-referrer">`;
+    return esc(((o && o.name) || '?').slice(0, 1).toUpperCase());
+  }
+  DS.AVATARS = AVATARS;
+  DS.avatarHTML = avatarHTML;
+  function setAv(av) {
+    if (!user) return;
+    LS.set('ds.av.' + user.uid, av || null);
+    if (DS.net) { DS.net.connect().then(() => DS.net.send({ t: 'setav', av: av || '' })).catch(() => {}); }
+    scheduleCloud(); // Rangliste
+    renderChip();
+    if (current === 'profile') renderProfile();
+  }
+  // Server kennt das Profilbild (z. B. auf einem anderen Gerät gewählt)? Dann hier übernehmen
+  DS.onMyProfile = (p) => {
+    if (!user || !p || p.uid !== user.uid) return;
+    const local = myAv();
+    if (p.av && p.av !== local) { LS.set('ds.av.' + user.uid, p.av); renderChip(); if (current === 'profile') renderProfile(); }
+    else if (!p.av && local && DS.net) DS.net.send({ t: 'setav', av: local });
+  };
+  function openAvatarPicker() {
+    let d = $('#dlg-avatar');
+    if (!d) {
+      d = document.createElement('dialog');
+      d.id = 'dlg-avatar';
+      document.body.appendChild(d);
+    }
+    const cur = myAv();
+    d.innerHTML = `<form method="dialog" class="dlg"><h3>Profilbild wählen</h3>
+      <div class="av-grid">${user && safePhoto(user.photo) ? `<button type="button" class="av-pick ${!cur ? 'on' : ''}" data-av=""><img src="${esc(user.photo)}" alt="Google-Foto" referrerpolicy="no-referrer"></button>` : `<button type="button" class="av-pick ${!cur ? 'on' : ''}" data-av="">${esc((user ? user.name : '?').slice(0, 1).toUpperCase())}</button>`}
+      ${AVATARS.map((a) => `<button type="button" class="av-pick ${cur === a ? 'on' : ''}" data-av="${a}">${a}</button>`).join('')}</div>
+      <div class="row"><button class="btn ghost wide" value="close">Schließen</button></div></form>`;
+    d.querySelector('.av-grid').onclick = (e) => { const b = e.target.closest('[data-av]'); if (!b) return; setAv(b.dataset.av || null); d.close(); DS.toast('Profilbild gespeichert ✓'); };
+    if (!d.open) d.showModal();
+  }
+  DS.openAvatarPicker = openAvatarPicker;
 
   async function onAccount(u) {
     const changed = (u && u.uid) !== (user && user.uid);
@@ -131,7 +189,7 @@
   function renderChip() {
     const a = $('#acct-avatar');
     if (user) {
-      a.innerHTML = user.photo ? `<img src="${esc(user.photo)}" alt="" referrerpolicy="no-referrer">` : esc(user.name.slice(0, 1).toUpperCase());
+      a.innerHTML = avatarHTML({ name: user.name, photo: user.photo, av: myAv() });
       $('#acct-name').textContent = user.name.split(' ')[0];
     } else {
       a.textContent = '';
@@ -420,7 +478,7 @@
   }
 
   // Profilbilder nur von Google (sonst könnte ein fremdes Bild Besucher verfolgen)
-  const safePhoto = (u) => typeof u === 'string' && /^https:\/\/[a-z0-9.-]*googleusercontent\.com\//.test(u);
+  function safePhoto(u) { return typeof u === 'string' && /^https:\/\/[a-z0-9.-]*googleusercontent\.com\//.test(u); }
 
   // ================= Weltrangliste =================
   let rankField = 'trophies';
@@ -456,7 +514,7 @@
       ${rows.length ? `<ol class="ranklist">${rows.map((r, i) => `
         <li data-uid="${esc(r.uid)}" class="${user && r.uid === user.uid ? 'me' : ''} ${i < 3 ? 'podium p' + (i + 1) : ''}">
           <span class="pos">${i + 1}</span>
-          <span class="avatar">${safePhoto(r.photo) ? `<img src="${esc(r.photo)}" alt="" referrerpolicy="no-referrer">` : esc((r.name || '?').slice(0, 1).toUpperCase())}</span>
+          <span class="avatar">${avatarHTML(r)}</span>
           <span class="who"><b>${esc(r.name || 'Spieler')}</b><small>${rankField === 'trophies' ? esc(r.icon || '') + ' ' + esc(r.league || '') : `${r.darts || 0} Pfeile, ${r.games || 0} Spiele`}</small></span>
           <span class="val">${fmtRank(rankField, r)}</span>
         </li>`).join('')}</ol>` : '<div class="empty"><h3>Noch niemand in dieser Wertung</h3><p>Spiel ein paar Legs – der erste Platz ist frei.</p></div>'}
@@ -543,7 +601,7 @@
     }
     const syncText = { ok: 'Gesichert ✓', pending: 'Wird gesichert …', error: 'Nicht gesichert: ' + sync.msg, local: '' }[sync.state] || '';
     body.innerHTML = `<section class="panel profile-card">
-        <span class="avatar big">${user.photo ? `<img src="${esc(user.photo)}" alt="" referrerpolicy="no-referrer">` : esc(user.name.slice(0, 1).toUpperCase())}</span>
+        <button type="button" class="avatar big av-edit" id="pf-avatar" aria-label="Profilbild ändern">${avatarHTML({ name: user.name, photo: user.photo, av: myAv() })}<i>✎</i></button>
         <div class="who">
           <form id="pf-nameform" class="name-edit"><input id="pf-newname" value="${esc(user.name)}" maxlength="24" aria-label="Name in der Rangliste" /><button class="btn" type="submit">Speichern</button></form>
           <small>${esc(user.email)}</small>
@@ -566,6 +624,7 @@
       try { await acct().setName(n); scheduleCloud(); DS.toast('Name gespeichert ✓'); } catch (x) { DS.toast(x.message); }
     };
     $('#pf-logout').onclick = () => acct().signOut();
+    $('#pf-avatar').onclick = openAvatarPicker;
     $('#pf-settings').onclick = DS.openSettings;
     $('#pf-bug').onclick = () => DS.community.reportBug();
     if (DS.community) DS.community.renderProfile($('#pf-community'));

@@ -112,6 +112,22 @@ R.detach(Bs); ok(!A.room.players[1].online, 'offline erkannt');
 const B2 = sock(); B2.user = Bs.user; R.handle(B2, { t: 'rejoin', code, id: bid }); ok(A.room.players[1].online && B2.room.game.players[0].score === 166, 'Wiederverbinden behält Spielstand');
 R.handle(sock(), { t: 'join', code, name: 'Spät' }); ok(true, 'Beitritt während Spiel abgelehnt');
 
+// Online nur mit Kamera: ohne Kamerabild keine Würfe (auch nicht von Hand)
+{
+  const RC = createRooms({ camRequired: true });
+  const X = sock(), Y = sock();
+  RC.handle(X, { t: 'create', name: 'X' });
+  RC.handle(Y, { t: 'join', code: X.room.code, name: 'Y' });
+  RC.handle(X, { t: 'start', startScore: 301 });
+  RC.handle(X, { t: 'dart', dart: { seg: 20, mult: 3 } });
+  const nc = [...X.msgs].reverse().find((m) => m.t === 'needcam');
+  ok(nc && X.room.game.players[0].score === 301, 'ohne Kamera: Wurf wird abgelehnt');
+  RC.handle(X, { t: 'frame', img: 'data:image/jpeg;base64,' + 'A'.repeat(200) });
+  RC.handle(X, { t: 'dart', dart: { seg: 20, mult: 3 } });
+  ok(Y.room.game.players[0].score === 241, 'mit Kamerabild: Wurf zählt');
+  ok(Y.room.players.find((p) => p.name === 'X').cam === true, 'Gegner sieht „Kamera an“');
+}
+
 console.log(`${pass} Tests bestanden (inkl. Online)`);
 
 // --- Automatische Kalibrierung + Verrutschen während des Spiels (echte Kamera, 3D-Pfeile) ---

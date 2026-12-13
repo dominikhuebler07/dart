@@ -19,7 +19,8 @@ service cloud.firestore {
       allow create, update: if request.auth != null && request.auth.uid == uid
         && request.auth.token.email is string && request.auth.token.email.size() > 3
         && !exists(/databases/$(database)/documents/bans/$(request.auth.uid))
-        && request.resource.data.keys().hasOnly(['name', 'photo', 'avg', 'darts', 'games', 'wins', 't180', 'bestCheckout', 'bestAvg', 'rankAvg', 'updatedAt'])
+        && request.resource.data.keys().hasOnly(['name', 'photo', 'av', 'avg', 'darts', 'games', 'wins', 't180', 'bestCheckout', 'bestAvg', 'rankAvg', 'updatedAt'])
+        && (!('av' in request.resource.data) || (request.resource.data.av is string && request.resource.data.av.size() <= 8))
         && (!('photo' in request.resource.data) || request.resource.data.photo == ''
             || (request.resource.data.photo is string && request.resource.data.photo.size() <= 400
                 && request.resource.data.photo.matches('^https://[a-z0-9.-]*googleusercontent[.]com/.*$')))

@@ -212,6 +212,7 @@
     get ready() { return rcam.ready; },
     get text() { return rcam.text; },
     get frame() { return rcam.frame; },
+    get frameSmall() { return rcam.frameSmall || (rcam.frame && rcam.frame.length <= 110e3 ? rcam.frame : null); },
     frameFresh: () => !!rcam.frame && Date.now() - rcam.frameAt < 3000,
     sync() { rcamSync(false); },
     // Korrektur am Laptop: das Handy lernt daraus und schickt den Protokoll-Eintrag (mit Bildern) zurück
@@ -243,9 +244,26 @@
     if (role !== 'main') return;
     if (m.role === 'cam2') { rcam.frame2 = m.img; rcam.frame2At = Date.now(); const im2 = $('#rcam-view2'); if (im2) { im2.src = m.img; im2.classList.remove('hidden'); } return; }
     rcam.frame = m.img; rcam.frameAt = Date.now();
+    // für Online-Gegner (Fair Play) ein kleineres Bild bereithalten – der Server nimmt nur kleine Bilder an
+    if (m.img.length <= 110e3) rcam.frameSmall = m.img;
+    else shrinkFrame(m.img).then((sm) => { if (sm) rcam.frameSmall = sm; });
     const im = $('#rcam-view');
     if (im && rcamOnline()) im.src = m.img;
   });
+  const shrinkCv = document.createElement('canvas');
+  function shrinkFrame(src) {
+    return new Promise((res) => {
+      const im = new Image();
+      im.onload = () => {
+        const w = 400, h = Math.max(1, Math.round((w * im.naturalHeight) / (im.naturalWidth || w)));
+        shrinkCv.width = w; shrinkCv.height = h;
+        shrinkCv.getContext('2d').drawImage(im, 0, 0, w, h);
+        try { res(shrinkCv.toDataURL('image/jpeg', 0.6)); } catch (_) { res(null); }
+      };
+      im.onerror = () => res(null);
+      im.src = src;
+    });
+  }
   // Laptop-Ansicht: statt der eigenen Kamera das Bild vom Kamera-Handy zeigen
   function remoteCamUI() {
     const on = rcamOnline() && !(DS.isStreaming && DS.isStreaming());
@@ -815,7 +833,11 @@
   // Livebild für den Laptop (und über den Laptop für Online-Gegner): ca. 2 Bilder pro Sekunde, nur wenn gewünscht
   setInterval(() => {
     if ((role !== 'cam' && role !== 'cam2') || !rframes || Date.now() - rframeAt < (role === 'cam2' ? 900 : 450) || !DS.snapshot) return;
-    const img = DS.snapshot(480, 0.6);
+    if (net.queued && net.queued() > 128e3) return; // Verbindung kommt nicht nach: Bild auslassen
+    // nur die Scheibe, groß und scharf (vorher: ganzes Bild klein) – bei schwachem Internet kleiner
+    const weak = net.slow && net.slow();
+    let img = DS.snapshot(weak ? 480 : 720, weak ? 0.6 : 0.72, true);
+    if (img && img.length > 190e3) img = DS.snapshot(560, 0.6, true);
     if (!img || img.length > 190e3) return;
     rframeAt = Date.now();
     net.send({ t: 'camframe', img });

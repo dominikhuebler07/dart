@@ -48,17 +48,58 @@
 
   // ---------- Farbkarten ----------
   // Rot-/Grün-Anteil pro Pixel, unabhängig von der Helligkeit (0..~0.8)
-  function colorMaps(rgba, w, h) {
+  // mode 0: Farben wie aufgenommen. 1: blasse Farben anheben (schwaches Licht, einfache Kamera).
+  // 2: zusätzlich Weißabgleich (warmes/gelbes Zimmerlicht: Grün wirkt sonst gelb, die hellen Felder orange).
+  function colorMaps(rgba, w, h, mode = 0) {
     const R = new Float32Array(w * h), G = new Float32Array(w * h);
+    const [gr, gg, gb] = mode === 2 ? wbGains(rgba, w, h) : [1, 1, 1];
+    const wb = gr !== 1 || gg !== 1 || gb !== 1;
     for (let i = 0, j = 0; i < w * h; i++, j += 4) {
-      const r = rgba[j], g = rgba[j + 1], b = rgba[j + 2];
+      let r = rgba[j], g = rgba[j + 1], b = rgba[j + 2];
+      if (wb) { r *= gr; g *= gg; b *= gb; }
       const mx = r > g ? (r > b ? r : b) : g > b ? g : b;
       const k = 1 / (mx + 40);
       const dr = r - (g > b ? g : b), dg = g - (r > b ? r : b);
       R[i] = dr > 0 ? dr * k : 0;
       G[i] = dg > 0 ? dg * k : 0;
     }
-    return { R, G, w, h };
+    if (mode >= 1) boostMaps(R, G, w * h);
+    return { R, G, w, h, mode };
+  }
+  // Weißabgleich: die hellsten Bildteile (Zahlen, helle Felder, Licht) sollen neutral grau sein
+  function wbGains(rgba, w, h) {
+    const n = w * h, step = Math.max(1, Math.floor(n / 40000));
+    const hist = new Uint32Array(256);
+    let tot = 0;
+    for (let i = 0; i < n; i += step) { const j = i * 4; hist[(rgba[j] * 77 + rgba[j + 1] * 150 + rgba[j + 2] * 29) >> 8]++; tot++; }
+    let acc = 0, thr = 255;
+    for (let k = 255; k >= 0; k--) { acc += hist[k]; if (acc >= tot * 0.08) { thr = k; break; } }
+    let sr = 0, sg = 0, sb = 0, c = 0;
+    for (let i = 0; i < n; i += step) {
+      const j = i * 4, y = (rgba[j] * 77 + rgba[j + 1] * 150 + rgba[j + 2] * 29) >> 8;
+      if (y < thr || y >= 254) continue; // übersteuerte Pixel sagen nichts über die Lichtfarbe
+      sr += rgba[j]; sg += rgba[j + 1]; sb += rgba[j + 2]; c++;
+    }
+    if (c < 50 || !sr || !sg || !sb) return [1, 1, 1];
+    const m = (sr + sg + sb) / 3;
+    const cl = (x) => Math.max(0.6, Math.min(1.7, x));
+    return [cl(m / sr), cl(m / sg), cl(m / sb)];
+  }
+  // Blasse Farben anheben, bis die kräftigsten 0,5 % der Rot-/Grün-Werte normal stark sind (höchstens 2,2-fach)
+  function boostMaps(R, G, n) {
+    const step = Math.max(1, Math.floor(n / 60000));
+    const top = (M) => {
+      const hist = new Uint32Array(100);
+      let c = 0;
+      for (let i = 0; i < n; i += step) { hist[Math.min(99, (M[i] * 100) | 0)]++; c++; }
+      let acc = 0;
+      for (let k = 99; k >= 0; k--) { acc += hist[k]; if (acc >= c * 0.005) return (k + 0.5) / 100; }
+      return 0;
+    };
+    const f = (x) => (x > 0.03 && x < 0.4 ? Math.min(2.2, 0.5 / x) : 1);
+    const kr = f(top(R)), kg = f(top(G));
+    if (kr > 1.02) for (let i = 0; i < n; i++) { const v = R[i] * kr; R[i] = v > 0.9 ? 0.9 : v; }
+    if (kg > 1.02) for (let i = 0; i < n; i++) { const v = G[i] * kg; G[i] = v > 0.9 ? 0.9 : v; }
   }
 
   function boxBlur(src, w, h, r) {
@@ -337,8 +378,9 @@
   }
 
   // ---------- Automatische Suche ohne Vorwissen ----------
-  function autoFind(rgba, w, h) {
-    const maps = colorMaps(rgba, w, h);
+  // opts.mode: Farbaufbereitung (siehe colorMaps), opts.thorough: bei schlechter Passung gründlich weitersuchen
+  function autoFind(rgba, w, h, opts = {}) {
+    const maps = colorMaps(rgba, w, h, opts.mode || 0);
     const lvl = pyramid(maps);
     const m1 = lvl(1);
     // 1) farbige Pixel sammeln und Ellipse schätzen (robust in mehreren Runden)
@@ -411,7 +453,7 @@
     };
     tryCands(cands, [0.76, 0.84, 0.92, 1, 1.09, 1.18, 1.28], 4);
     // schlecht gepasst (z. B. sehr flacher Blickwinkel)? Gründlicher suchen: alle Drehlagen, mehr Größen/Verschiebungen
-    if (best.quality < 0.3) {
+    if (best.quality < 0.3 && opts.thorough !== false) {
       const all = [];
       for (let d = 0; d < 36; d += 3) all.push({ d });
       tryCands(all, [0.7, 0.78, 0.86, 0.94, 1.02, 1.1, 1.2, 1.32, 1.45], 6);
@@ -421,7 +463,22 @@
       if (e) { best.pts = e.pts; best.edge = { rms: e.rms, used: e.used }; best.quality = scorePts(m1, best.pts.flat()); }
     }
     best.pts = orientUp(best.pts);
+    best.mode = opts.mode || 0;
     return best;
+  }
+
+  // Robuste Suche: erst schnell mit den Farben wie aufgenommen, dann mit angehobenen Farben, dann mit Weißabgleich.
+  // Nur wenn keine Variante gut passt, wird (mit der besten Variante) gründlich gesucht – das kostet am meisten Zeit.
+  function findBoard(rgba, w, h) {
+    let best = null;
+    for (const mode of [0, 1, 2]) {
+      const r = autoFind(rgba, w, h, { mode, thorough: false });
+      if (r && (!best || r.quality > best.quality)) best = r;
+      if (best && best.quality >= 0.3) return best;
+    }
+    if (!best || best.quality < 0.06) return best; // keine Spur einer Scheibe: gründliches Suchen spart man sich
+    const r = autoFind(rgba, w, h, { mode: best.mode, thorough: true });
+    return r && r.quality > best.quality ? r : best;
   }
 
   // Die 20 liegt woanders: Nutzer tippt auf das richtige Feld -> neu ausrichten
@@ -539,5 +596,5 @@
     return { pts: pick.deg ? rotate(pts, pick.deg) : pts, how, deg: pick.deg };
   }
 
-  return { CAL_DST, cameraFromH, chooseRotation, dirOf20, rotate, solveH, applyH, invertH, colorMaps, blurMaps, scoreH, scorePts, refine, edgeRefine, autoFind, orientUp, reorient, warpGray, nelderMead };
+  return { CAL_DST, findBoard, cameraFromH, chooseRotation, dirOf20, rotate, solveH, applyH, invertH, colorMaps, blurMaps, scoreH, scorePts, refine, edgeRefine, autoFind, orientUp, reorient, warpGray, nelderMead };
 });

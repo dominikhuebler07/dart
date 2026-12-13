@@ -24,10 +24,12 @@
     <button class="coin-chip" id="coin-chip" aria-label="Dartcoins"><span id="coin-ic"></span><b id="coin-val">∞</b></button>
     <button class="acct-chip" id="acct-chip" aria-label="Profil"><span class="avatar" id="acct-avatar">?</span><span id="acct-name">Anmelden</span></button>
   </header>
+  <div id="net-warn" class="net-warn hidden" role="status" aria-live="polite"></div>
 
   <main>
     <!-- Start -->
     <section id="screen-home" class="screen">
+      <div id="inapp-note" class="hb inapp-note hidden" role="note"><span>🌐</span><div><b id="inapp-title">Im Browser öffnen</b><small id="inapp-text"></small></div><button type="button" class="btn ghost small" id="inapp-close" aria-label="Hinweis schließen">✕</button></div>
       <div id="home-banner" class="home-banner hidden"></div>
       <div class="quick">
         <svg class="quick-board" viewBox="-200 -200 400 400" aria-hidden="true" id="hero-board"></svg>
@@ -388,6 +390,21 @@
       </div>
       <div id="cam-hint" class="cam-hint hidden"></div>
       <div id="cam-shake" class="cam-shake hidden"><span>📳 Kamera bewegt sich –<br />nicht bereit</span></div>
+      <div id="cam-help" class="cam-help hidden" role="status">
+        <b>Scheibe noch nicht gefunden</b>
+        <small>Licht an · ganze Scheibe ins Bild · Handy ruhig hinstellen</small>
+        <div class="cam-help-btns"><button type="button" class="btn small cta" id="ch-manual">📍 Scheibe selbst markieren</button><button type="button" class="btn small ghost" id="ch-tips">Tipps</button></div>
+        <ul id="ch-tiplist" class="cam-help-tips hidden">
+          <li>Die <b>ganze Scheibe</b> muss im Bild sein – lieber etwas weiter weg als zu nah.</li>
+          <li><b>Licht an:</b> Am besten eine Scheibenbeleuchtung, sonst Deckenlicht. Kein Gegenlicht vom Fenster.</li>
+          <li>Handy <b>1–2 m</b> entfernt, leicht von unten oder von der Seite, nicht zu flach.</li>
+          <li>Klappt die Suche nicht: <b>„Scheibe selbst markieren“</b> – du tippst 4 Punkte an, fertig.</li>
+        </ul>
+      </div>
+      <div id="cam-orient" class="cam-orient hidden" role="status">
+        <span>Scheibe erkannt ✓ Steht die <b>20</b> richtig? Sonst tippe im Bild auf die echte 20.</span>
+        <div class="cam-orient-btns"><button type="button" class="btn small" id="co-left" aria-label="Zahlen nach links drehen">↺</button><button type="button" class="btn small cta" id="co-ok">✓ Passt</button><button type="button" class="btn small" id="co-right" aria-label="Zahlen nach rechts drehen">↻</button></div>
+      </div>
     </div>
     <div class="cam-status"><span class="dot" id="cam-dot"></span><span id="cam-status">Kamera aus</span><span id="cam-quality" class="quality hidden"></span></div>
     <div class="zoom-row hidden" id="zoom-row">
@@ -553,6 +570,25 @@
     </form>
   </dialog>
 
+  <dialog id="dlg-camcheck">
+    <div class="dlg">
+      <h3>📷 Kamera-Check</h3>
+      <p class="muted small">Online spielst du nur mit Kamera – so bleibt es fair für alle. Starte die Kamera und richte sie auf deine Scheibe.</p>
+      <div id="cc-slot" class="cc-slot"></div>
+      <p id="cc-state" class="cc-state"></p>
+      <div class="row2"><button type="button" class="btn ghost" id="cc-cancel">Abbrechen</button><button type="button" class="btn cta" id="cc-go" disabled>Weiter</button></div>
+      <p class="muted small">Laptop ohne Kamera? Unter „Geräte koppeln“ dein Handy als Kamera verbinden.</p>
+    </div>
+  </dialog>
+
+  <dialog id="dlg-camerr">
+    <form method="dialog" class="dlg">
+      <h3 id="ce-title">Kamera blockiert</h3>
+      <div id="ce-body" class="ce-body"></div>
+      <div class="ce-btns"><button value="retry" class="btn cta wide" id="ce-retry">Nochmal versuchen</button><div class="row2"><button value="reload" class="btn" id="ce-reload">Seite neu laden</button><button value="close" class="btn ghost">Schließen</button></div></div>
+    </form>
+  </dialog>
+
   <dialog id="dlg-fair">
     <form method="dialog" class="dlg">
       <h3>Hey Dartfreund! 🎯</h3>
@@ -597,7 +633,10 @@
           <button type="button" class="btn ghost" id="pre-miss">Nicht getroffen</button>
         </div>
       </div>
-      <button type="button" class="btn ghost hidden" id="pre-cam">Kamera starten</button>
+      <div id="pre-camslot" class="pre-camslot hidden"></div>
+      <div class="pre-camrow"><span id="pre-camstate" class="pre-camstate"></span>
+        <button type="button" class="btn cta small hidden" id="pre-cam">📷 Kamera starten</button>
+        <button type="button" class="btn ghost small hidden" id="pre-camoff">Kamera aus</button></div>
       <div id="pre-opp" class="pre-opp hidden"><img id="pre-opp-img" alt="Live-Bild vom Gegner"/><small>Live-Bild vom Gegner</small></div>
     </div>
   </div>

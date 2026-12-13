@@ -48,7 +48,7 @@
   DS.hooks.learn.push((ls) => { if (ls && ls.st.finished && !ls._reported) { ls._reported = true; send({ t: 'gamedone', mode: 'learn' }); } });
 
   // ---------- Nachrichten vom Server ----------
-  net.on('me', (m) => { me.profile = m.me; renderHomeBanner(); if (DS.screen === 'profile') renderProfile($('#pf-community')); });
+  net.on('me', (m) => { me.profile = m.me; if (DS.onMyProfile) DS.onMyProfile(m.me); renderHomeBanner(); if (DS.screen === 'profile') renderProfile($('#pf-community')); });
   net.on('trophies', (m) => {
     if (me.profile) { me.profile.trophies = m.total; me.profile.league = m.league; me.profile.leagueIcon = m.leagueIcon; }
     const up = m.delta > 0;
@@ -59,10 +59,16 @@
   });
   net.on('club', (m) => {
     me.club = m.club;
+    if ('req' in m) me.clubReq = m.req;
+    if (m.club) me.clubReq = null;
     if (m.kicked) DS.toast('Du wurdest aus dem Club entfernt.');
+    if (m.joined && m.club) DS.toast(`Willkommen im Club „${m.club.name}“! 🎉`, 5000);
+    if (m.declined) DS.toast(`Deine Anfrage bei „${m.declined}“ wurde abgelehnt.`, 5000);
     resolveWait('club', m.club);
     if (DS.screen === 'club') renderClub();
   });
+  net.on('clublist', (m) => { clubDir = m.clubs || []; if (DS.screen === 'club' && !me.club) renderClubDir(); });
+  net.on('clubreqnew', (m) => { DS.toast(`🔔 ${m.from} möchte deinem Club beitreten – unter Mitglieder annehmen.`, 6000); });
   net.on('clubmsg', (m) => {
     if (!me.club) return;
     me.club.chat.push(m.msg);
@@ -86,7 +92,7 @@
   }
 
   // ---------- Startseite: Gratis-Woche, Ankündigung, Wochenturnier ----------
-  fetch('/api/config').then((r) => r.json()).then((c) => { me.cfg = c; renderHomeBanner(); }).catch(() => {});
+  fetch('/api/config').then((r) => r.json()).then((c) => { me.cfg = c; DS.camRequired = c.camRequired !== false; renderHomeBanner(); }).catch(() => {});
   const fmtDay = (d) => new Date(d + 'T12:00:00').toLocaleDateString('de-AT', { weekday: 'short', day: 'numeric', month: 'numeric' });
   function untilText(ms) {
     if (ms <= 0) return 'jetzt';
@@ -181,7 +187,7 @@
     const p = await wait('profile');
     if (!p) return DS.toast('Profil nicht gefunden.');
     const s = p.stats;
-    $('#player-body').innerHTML = `<div class="pp-head"><span class="avatar big">${esc((p.name || '?').slice(0, 1).toUpperCase())}</span><div><h3>${esc(p.name)}</h3><span class="muted">${esc(p.leagueIcon)} ${esc(p.league)} · 🏆 ${p.trophies}${p.club ? ' · ' + esc(p.club.name) : ''}</span></div></div>
+    $('#player-body').innerHTML = `<div class="pp-head"><span class="avatar big">${DS.avatarHTML ? DS.avatarHTML(p) : esc((p.name || '?').slice(0, 1).toUpperCase())}</span><div><h3>${esc(p.name)}</h3><span class="muted">${esc(p.leagueIcon)} ${esc(p.league)} · 🏆 ${p.trophies}${p.club ? ' · ' + esc(p.club.name) : ''}</span></div></div>
       <div class="figures pp-fig"><div><b>${s ? s.avg.toFixed(1).replace('.', ',') : '–'}</b><span>Average</span></div><div><b>${p.won}/${p.won + p.lost}</b><span>Online-Siege</span></div><div><b>${s ? s.t180 : 0}</b><span>180er</span></div><div><b>${s && s.bestCheckout ? s.bestCheckout : '–'}</b><span>Höchstes Finish</span></div></div>
       <h4>Darts</h4><p>${p.darts ? dartsText(p.darts) : '<span class="muted">Noch keine Darts eingetragen.</span>'}</p>
       ${p.weeklyWins ? `<p>🏆 ${p.weeklyWins}× Wochenturnier gewonnen</p>` : ''}
@@ -258,26 +264,40 @@
     const c = me.club;
     $('#club-title').textContent = c ? c.name : 'Dartclub';
     if (!c) {
-      body.innerHTML = `<section class="panel"><h3>Club gründen</h3>
+      const req = me.clubReq;
+      body.innerHTML = `${req ? `<section class="panel club-req"><p>⏳ Deine Beitrittsanfrage bei <b>${esc(req.name)}</b> wartet auf den Club-Chef.</p><button class="btn ghost small" id="cl-reqcancel">Anfrage zurückziehen</button></section>` : ''}
+        <section class="panel"><h3>Clubs entdecken</h3>
+          <p class="muted small">Beitreten mit dem Einladungscode des Clubs – oder schick dem Club-Chef eine Anfrage.</p>
+          <input id="cl-search" class="cl-search" maxlength="30" placeholder="🔍 Club suchen …" autocomplete="off">
+          <div id="cl-dir" class="cl-dir"><div class="loading">Lade Clubs …</div></div></section>
+        <section class="panel"><h3>Mit Code beitreten</h3><form id="cl-join" class="row"><input id="cl-code" maxlength="6" class="code-input" placeholder="CODE" autocapitalize="characters" required><button class="btn" type="submit">Beitreten</button></form></section>
+        <section class="panel"><h3>Club gründen</h3>
           <p class="muted small">Du wirst Club-Chef und bekommst einen Einladungscode für deine Freunde (bis zu 50 Mitglieder).</p>
-          <form id="cl-create" class="form"><input id="cl-name" maxlength="30" placeholder="Clubname, z. B. Triple Trouble" required minlength="3"><input id="cl-desc" maxlength="200" placeholder="Beschreibung (freiwillig)"><button class="btn cta wide" type="submit">Club gründen</button></form></section>
-        <section class="panel"><h3>Einem Club beitreten</h3><form id="cl-join" class="row"><input id="cl-code" maxlength="6" class="code-input" placeholder="CODE" autocapitalize="characters" required><button class="btn" type="submit">Beitreten</button></form></section>`;
+          <form id="cl-create" class="form"><input id="cl-name" maxlength="30" placeholder="Clubname, z. B. Triple Trouble" required minlength="3"><input id="cl-desc" maxlength="200" placeholder="Beschreibung (freiwillig)"><button class="btn cta wide" type="submit">Club gründen</button></form></section>`;
       $('#cl-create').onsubmit = (e) => { e.preventDefault(); send({ t: 'clubcreate', name: $('#cl-name').value, desc: $('#cl-desc').value }); };
       $('#cl-join').onsubmit = (e) => { e.preventDefault(); send({ t: 'clubjoin', code: $('#cl-code').value }); };
+      const rc = $('#cl-reqcancel'); if (rc) rc.onclick = () => send({ t: 'clubreqcancel' });
+      let st = null;
+      $('#cl-search').oninput = () => { clearTimeout(st); st = setTimeout(() => send({ t: 'clublist', q: $('#cl-search').value }), 300); };
       const inv = new URLSearchParams(location.search).get('club');
       if (inv) $('#cl-code').value = inv.toUpperCase().slice(0, 6);
+      renderClubDir();
+      send({ t: 'clublist', q: '' });
       return;
     }
     const myUid = acct().user.uid, chef = c.owner === myUid;
+    const nReq = chef && c.reqs ? c.reqs.length : 0; // offene Beitrittsanfragen (nur der Chef sieht sie)
     body.innerHTML = `<section class="panel club-head">
-        <p class="muted small">${esc(c.desc || '')}</p>
+        ${c.desc ? `<p class="muted small">${esc(c.desc)}</p>` : ''}
         <div class="club-code"><span>Einladungscode</span><b>${esc(c.code || '')}</b><button class="btn" id="cl-share">Einladen</button></div>
         <p class="muted small">${c.members.length}/${c.max} Mitglieder · ${c.members.filter((x) => x.online).length} online</p>
       </section>
-      <div class="seg club-tabs" id="cl-tabs"><button data-t="chat" class="${clubTab === 'chat' ? 'on' : ''}">Chat</button><button data-t="members" class="${clubTab === 'members' ? 'on' : ''}">Mitglieder</button><button data-t="stats" class="${clubTab === 'stats' ? 'on' : ''}">Vergleich</button></div>
+      ${nReq && clubTab !== 'members' ? `<button type="button" class="club-reqnote" id="cl-reqnote">📨 <b>${nReq} Beitrittsanfrage${nReq > 1 ? 'n' : ''}</b> – jetzt ansehen</button>` : ''}
+      <div class="seg club-tabs" id="cl-tabs"><button data-t="chat" class="${clubTab === 'chat' ? 'on' : ''}">Chat</button><button data-t="members" class="${clubTab === 'members' ? 'on' : ''}">Mitglieder${nReq ? ` <span class="req-dot">${nReq}</span>` : ''}</button><button data-t="stats" class="${clubTab === 'stats' ? 'on' : ''}">Vergleich</button></div>
       <div id="cl-pane"></div>
       <div class="club-foot">${chef ? '<button class="btn ghost" id="cl-newcode">Neuen Code erzeugen</button>' : ''}<button class="btn ghost" id="cl-leave">Club verlassen</button></div>`;
     $('#cl-tabs').onclick = (e) => { const b = e.target.closest('button[data-t]'); if (!b) return; clubTab = b.dataset.t; renderClub(); };
+    const rn = $('#cl-reqnote'); if (rn) rn.onclick = () => { clubTab = 'members'; renderClub(); };
     $('#cl-share').onclick = async () => {
       const url = location.origin + '/?club=' + encodeURIComponent(c.code);
       const text = `Komm in meinen Dartclub „${c.name}“ bei DartScan! Code: ${c.code}`;
@@ -293,14 +313,19 @@
       const box = $('#cl-chat'); box.scrollTop = box.scrollHeight;
       $('#cl-send').onsubmit = (e) => { e.preventDefault(); const t = $('#cl-text').value.trim(); if (!t) return; send({ t: 'clubmsg', text: t }); $('#cl-text').value = ''; };
     } else if (clubTab === 'members') {
+      const reqHtml = chef && c.reqs && c.reqs.length ? `<section class="panel club-reqs"><h3>Beitrittsanfragen (${c.reqs.length})</h3><ul class="members">${c.reqs.map((r) => `<li>
+          <button class="mem" data-profile="${esc(r.uid)}"><span class="avatar">${DS.avatarHTML ? DS.avatarHTML(r) : esc((r.name || '?').slice(0, 1).toUpperCase())}</span><span class="who"><b>${esc(r.name)}</b><small>${esc(r.icon || '')} 🏆 ${r.trophies || 0}</small></span></button>
+          <button class="btn cta small" data-acc="${esc(r.uid)}">Annehmen</button><button class="btn ghost small" data-dec="${esc(r.uid)}" aria-label="Ablehnen">✕</button></li>`).join('')}</ul></section>` : '';
       const ago = (t) => { if (!t) return ''; const m = (Date.now() - t) / 60e3; return m < 60 ? `vor ${Math.max(1, Math.round(m))} min` : m < 1440 ? `vor ${Math.round(m / 60)} h` : `vor ${Math.round(m / 1440)} Tagen`; };
-      pane.innerHTML = `<ul class="members">${c.members.sort((a, b) => b.trophies - a.trophies).map((x) => `<li>
-          <button class="mem" data-profile="${esc(x.uid)}"><span class="avatar">${esc(x.name.slice(0, 1).toUpperCase())}${x.online ? '<i class="on"></i>' : ''}</span>
+      pane.innerHTML = reqHtml + `<ul class="members">${c.members.sort((a, b) => b.trophies - a.trophies).map((x) => `<li>
+          <button class="mem" data-profile="${esc(x.uid)}"><span class="avatar">${DS.avatarHTML ? DS.avatarHTML(x) : esc(x.name.slice(0, 1).toUpperCase())}${x.online ? '<i class="on"></i>' : ''}</span>
           <span class="who"><b>${esc(x.name)}${x.owner ? ' <span class="tag">Chef</span>' : ''}</b><small>${esc(x.icon)} 🏆 ${x.trophies} · ${x.stats ? 'Ø ' + x.stats.avg.toFixed(1).replace('.', ',') : 'noch keine Statistik'} · ${x.online ? 'online' : ago(x.lastSeen)}</small>
           ${x.darts ? `<small class="darts">🎯 ${esc([x.darts.brand, x.darts.model, x.darts.weight ? x.darts.weight + ' g' : ''].filter(Boolean).join(' '))}</small>` : ''}</span>
           <span class="val"><b>${Math.round(x.week / 60 * 10) / 10} h</b><small>diese Woche</small></span></button>
           ${chef && !x.owner ? `<button class="btn ghost small" data-kick="${esc(x.uid)}" aria-label="${esc(x.name)} entfernen">✕</button>` : ''}</li>`).join('')}</ul>`;
       pane.querySelectorAll('[data-kick]').forEach((b) => (b.onclick = () => { if (confirm('Mitglied aus dem Club entfernen?')) send({ t: 'clubkick', uid: b.dataset.kick }); }));
+      pane.querySelectorAll('[data-acc]').forEach((b) => (b.onclick = () => send({ t: 'clubanswer', uid: b.dataset.acc, ok: true })));
+      pane.querySelectorAll('[data-dec]').forEach((b) => (b.onclick = () => send({ t: 'clubanswer', uid: b.dataset.dec, ok: false })));
     } else {
       const rows = (key, label, fmt) => {
         const list = c.members.filter((x) => key(x) != null).sort((a, b) => key(b) - key(a));
@@ -313,6 +338,24 @@
         rows((x) => (x.stats ? x.stats.t180 : null), '180er', (v) => String(v)) +
         rows((x) => x.games, 'Gespielte Spiele', (v) => String(v));
     }
+  }
+  // Öffentliche Clubliste (nur sichtbar, solange man in keinem Club ist)
+  let clubDir = null;
+  function renderClubDir() {
+    const box = $('#cl-dir');
+    if (!box) return;
+    if (!clubDir) { box.innerHTML = '<div class="loading">Lade Clubs …</div>'; return; }
+    if (!clubDir.length) { box.innerHTML = '<p class="muted small">Keine Clubs gefunden. Gründe doch einfach deinen eigenen!</p>'; return; }
+    const req = me.clubReq;
+    box.innerHTML = clubDir.map((c) => `<div class="cl-card">
+        <div class="cl-card-head"><b>${esc(c.name)}</b><span class="muted small">${c.members}/${c.max} · 🏆 ${c.trophies}${c.online ? ` · <span class="on-dot"></span>${c.online} online` : ''}</span></div>
+        ${c.desc ? `<p class="muted small">${esc(c.desc)}</p>` : ''}
+        <div class="cl-card-foot"><span class="muted small">Chef: ${esc(c.owner)}</span>
+          ${c.full ? '<span class="muted small">voll</span>' : req && req.id === c.id ? '<span class="tag">Anfrage gesendet ✓</span>'
+            : `<span class="cl-card-btns"><button type="button" class="btn ghost small" data-code="1">Mit Code</button><button type="button" class="btn cta small" data-req="${esc(c.id)}">Anfrage senden</button></span>`}</div>
+      </div>`).join('');
+    box.querySelectorAll('[data-req]').forEach((b) => (b.onclick = () => { b.disabled = true; send({ t: 'clubreq', id: b.dataset.req }); }));
+    box.querySelectorAll('[data-code]').forEach((b) => (b.onclick = () => { const i = $('#cl-code'); if (i) { i.focus(); i.scrollIntoView({ block: 'center' }); } }));
   }
   function appendMsg(m, scroll) {
     const box = $('#cl-chat');
@@ -382,7 +425,7 @@
     try { if (acct().getToken && acct().user) token = await acct().getToken(); } catch (_) {}
     const meta = {
       screen: DS.screen, mode: currentMode(), version: (document.querySelector('meta[name="ds-version"]') || {}).content, build: (document.querySelector('meta[name="ds-build"]') || {}).content,
-      ua: navigator.userAgent, size: `${innerWidth}×${innerHeight} @${devicePixelRatio}`, cam: DS.isStreaming && DS.isStreaming() ? 'an' : 'aus', errors: errors.join('\n'), url: location.pathname + location.search,
+      ua: navigator.userAgent, size: `${innerWidth}×${innerHeight} @${devicePixelRatio}`, cam: (DS.isStreaming && DS.isStreaming() ? 'an' : 'aus') + (DS.camWatchInfo && DS.camWatchInfo() ? ' · ' + DS.camWatchInfo() : ''), errors: errors.join('\n'), url: location.pathname + location.search,
     };
     try {
       const r = await fetch('/api/bug', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ text, img, meta, token, name: DS.settings.name || '' }) });

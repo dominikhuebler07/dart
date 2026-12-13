@@ -21,6 +21,7 @@ Dazu Statistik (Heatmap, Felder, Average, Doppelquote …), Konten per Google od
 | `public/game.js` | Spiellogik X01 (Bust, Double-Out, Undo, Checkout-Vorschläge), läuft im Browser und auf dem Server |
 | `public/board.js` | Scheibengeometrie (mm), Punkteberechnung, SVG-Scheibe |
 | `public/boardfinder.js` | Findet die Scheibe über die Farbringe (Auto-Kalibrierung, Nachführen), Kameramodell |
+| `public/finder-worker.js` | Scheibensuche im Hintergrund (Web Worker), damit die Seite flüssig bleibt |
 | `public/detector.js` | Pfeilerkennung (Bild- und Farbvergleich, Pfeilspitze, Zoom, Pfeile-gezogen-Erkennung) |
 | `public/fuse.js` | Verrechnet die Treffer von zwei Kameras zu einem genaueren Punkt |
 | `public/app.js` | Spiel-Oberfläche, Kamera, automatische Scheibensuche, Lernpfad, Online-Client |
@@ -38,6 +39,26 @@ Dazu Statistik (Heatmap, Felder, Average, Doppelquote …), Konten per Google od
 | `public/firebase-config.js` | **Deine Firebase-Zugangsdaten** (nicht im ZIP, bleibt bei dir) |
 | `firestore.rules` | Sicherheitsregeln für die Datenbank (in Firebase einfügen) |
 | `test/` | `npm test`: Regeln, Erkennung, Pfeile ziehen, Online, Turniere, Kopplung, 2 Kameras, Anmeldung, Lernpfad, Sprachbefehle |
+
+## Neu in Version 2.9.7 – Kamerabild bleibt stehen
+
+- **Kamera-Wächter**: Manche Handys liefern plötzlich keine neuen Kamerabilder mehr (iPhone z. B. nach Spracheingabe, Anruf, Kontrollzentrum, App-Wechsel oder im TikTok-/Instagram-Browser). Das Bild blieb stehen, DartScan zeigte „Bereit – wirf!“ und sah keinen Pfeil. Jetzt erkennt DartScan das nach etwa 3 s (Bild Pixel für Pixel gleich und keine neuen Bilder vom Browser) und startet die Kamera selbst neu – Kalibrierung, Zoom und Spielstand bleiben. Der Spieler bekommt einen Hinweis, Pfeile aus dieser Zeit über „Eingeben“ einzutragen. Ein angehaltenes Video läuft sofort weiter; eine unterbrochene Kamera (Anruf, andere App) wird nach 4 s neu geöffnet. Höchstens 3 Neustarts in 2 Minuten, danach ein Tipp (Spracheingabe aus, im normalen Browser öffnen).
+- **Meldungen**: Im Feld „Kamera“ steht jetzt, ob und wie oft das Bild hing – in `/admin` sichtbar.
+- **„Kamera neu starten“ mitten in der Aufnahme**: Hinweis, dass bereits steckende Pfeile eingetragen werden müssen.
+- Nach dem Finden der Scheibe wird einmal weniger nachgemessen (kürzerer Hänger).
+
+## Neu in Version 2.9.6 – Feedback nach dem Release
+
+- **Kalibrierung**: Die Scheibensuche läuft im Hintergrund (`public/finder-worker.js`), die Seite bleibt flüssig. Drei Farbaufbereitungen (normal, verstärkt, Weißabgleich) finden die Scheibe auch bei warmem/gelbem Licht und blassen Farben. Nach dem Finden fragt die App „Stimmt die 20?“ (↺/↻ dreht in 36°-Schritten, Antippen der echten 20 geht auch). Wird nichts gefunden, erscheint nach 8 s Hilfe mit Tipps und „Von Hand (4 Punkte)“ samt kleiner Zeigescheibe.
+- **Kamera-Start**: Mehrere Versuche mit kleinerer Auflösung; bei „Zugriff verweigert“, „Kamera belegt“ usw. ein Hilfe-Fenster mit Schritten für iPhone, Android und Windows. Hinweis im TikTok-/Instagram-/Google-App-Browser.
+- **Online nur mit Kamera**: Vor dem Spiel ein Kamera-Check; der Server nimmt Würfe nur an, wenn in den letzten 30 s ein Kamerabild kam. Abschalten am Server mit `CAM_REQUIRED=0`.
+- **Ausbull-Fenster**: Kamerabild direkt im Fenster, Knöpfe „Kamera an/aus“.
+- **Schwaches Internet**: Antwortzeit wird gemessen, Hinweis oben („Schwaches Internet“, „Verbindung unterbrochen“). Große Bilder werden bei voller Leitung ausgelassen, Würfe haben Vorrang.
+- **Anmeldung**: Mehrere Versuche beim Holen des Schlüssels, klare Meldungen (Internet, Server, Konto).
+- **Clubs**: Liste „Clubs entdecken“ für alle; beitreten mit Code oder per Anfrage an den Club-Chef (annehmen/ablehnen unter Mitglieder).
+- **Profilbild**: Symbol auswählen (keine Foto-Uploads). Firestore-Regeln: Feld `av` in `leaderboard` erlaubt.
+- **Automatisch weiter**: Sicherheitsnetz – 12 s nach dem 3. Pfeil geht es weiter, auch wenn das Ziehen nicht erkannt wird.
+- **Laptop/Gegner-Ansicht**: Kamerabild auf die Scheibe zugeschnitten (bis 720 px) – größer und schärfer.
 
 ## Neu in Version 2.9.1 – Warteliste herunterladen
 

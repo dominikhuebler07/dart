@@ -120,8 +120,10 @@ const moderation = createModeration({
 auth.setBanCheck((uid) => moderation.banMessage(uid));
 const social = createSocial({ store, notifyBug: (b, img) => reports.notifyBug(b, img), isBanned: (uid) => moderation.isBanned(uid), onProfileReport: (u, m) => moderation.fromProfile(u, m) });
 const links = createLinks();
+const CAM_REQUIRED = process.env.CAM_REQUIRED !== '0'; // online nur mit laufender Kamera (fair für alle)
 const { rooms, tourns, handle, detach, sweep, tick, weeklyLive } = createRooms({
   bullOff: process.env.BULL_OFF !== '0', // online: „Gegner gefunden“ → 15 s vorbereiten → ausbullen
+  camRequired: CAM_REQUIRED,
   ...(process.env.PREP_MS ? { prepMs: Number(process.env.PREP_MS) } : {}), // nur für Tests
   onReport: (r) => moderation.fromGame(r),
   relayToLinks: (ws, msg) => links.relay(ws, msg),
@@ -134,7 +136,7 @@ const { rooms, tourns, handle, detach, sweep, tick, weeklyLive } = createRooms({
 const config = () => store.get('config', 'main') || {};
 app.get('/api/config', (_req, res) => {
   const c = config();
-  res.set('Cache-Control', 'no-store').json({ freeUntil: c.freeUntil || process.env.FREE_UNTIL || null, announce: c.announce || '', version: VERSION });
+  res.set('Cache-Control', 'no-store').json({ freeUntil: c.freeUntil || process.env.FREE_UNTIL || null, announce: c.announce || '', version: VERSION, camRequired: CAM_REQUIRED });
 });
 app.post('/api/bug', express.json({ limit: '1.6mb' }), async (req, res) => {
   if (!guard.allow('bug:' + req.ip, 6, 3600e3)) return res.status(429).json({ error: 'Zu viele Meldungen – bitte später noch einmal.' });

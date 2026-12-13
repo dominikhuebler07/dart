@@ -166,7 +166,7 @@ async function load() {
   ${d.fair.open ? '' : fairHtml}
   <div class="card"><h2>Gemeldete Probleme (${d.bugs.filter((b) => b.status !== 'erledigt').length} offen)</h2>
     ${d.bugs.map((b) => `<div class="bug ${esc(b.status)}" data-id="${esc(b.id)}"><b>${esc(b.name || 'Gast')}</b> <span class="muted">· ${new Date(b.at).toLocaleString('de-AT')} · ${esc((b.meta && b.meta.screen) || '')} · v${esc((b.meta && b.meta.version) || '?')}</span>
-      <p>${esc(b.text)}</p>${b.meta && b.meta.errors ? `<pre>${esc(b.meta.errors)}</pre>` : ''}<p class="muted">${esc((b.meta && b.meta.ua) || '')}</p>
+      <p>${esc(b.text)}</p>${b.meta && b.meta.errors ? `<pre>${esc(b.meta.errors)}</pre>` : ''}<p class="muted">${b.meta && b.meta.cam ? 'Kamera: ' + esc(b.meta.cam) + ' · ' : ''}${esc((b.meta && b.meta.ua) || '')}</p>
       <p>${b.hasImg ? '<button class="btn" data-img>Screenshot zeigen</button> ' : ''}<button class="btn" data-done>${b.status === 'erledigt' ? 'Wieder öffnen' : 'Erledigt'}</button> <button class="btn" data-del>Löschen</button></p></div>`).join('') || '<p class="muted">Keine Meldungen 🎉</p>'}
   </div>`;
   $('#savecfg').onclick = async () => { await api('/api/admin/config', { method: 'POST', body: JSON.stringify({ freeUntil: $('#free').value || null, announce: $('#ann').value }) }); $('#cfgok').textContent = 'Gespeichert ✓'; };

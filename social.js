@@ -80,6 +80,9 @@ function createSocial(opts = {}) {
     }
     return p;
   }
+  // Profilbilder: feste Auswahl an Symbolen (keine hochgeladenen Fotos – die müsste man sonst prüfen und löschen)
+  const AVATARS = new Set(['🎯', '🏹', '🦅', '🐺', '🦁', '🐯', '🐻', '🦊', '🐼', '🐸', '🦈', '🐉', '🔥', '⚡', '👑', '💎', '🚀', '⭐', '🍀', '🎸', '🤠', '😎', '🥷', '🧙', '🍺', '🎄', '⚽', '🏆']);
+  const avOf = (p) => (p && AVATARS.has(p.av) ? p.av : null);
   function publicProfile(uid) {
     const p = store.get('players', uid);
     if (!p) return null;
@@ -88,7 +91,7 @@ function createSocial(opts = {}) {
     return {
       uid, name: p.name, trophies: p.trophies || 0, best: p.best || 0, league: l.name, leagueIcon: l.icon, won: p.won || 0, lost: p.lost || 0,
       darts: p.darts || null, club: club ? { id: p.club, name: club.name } : null, stats: p.stats || null, weeklyWins: p.weeklyWins || 0,
-      minutes: Math.round(p.minutes || 0), since: p.firstSeen || null,
+      minutes: Math.round(p.minutes || 0), since: p.firstSeen || null, av: avOf(p),
     };
   }
 
@@ -200,7 +203,7 @@ function createSocial(opts = {}) {
     if (topCache && now() - topCache.at < 15e3 && topCache.n >= n) return topCache.list.slice(0, n);
     const list = [...store.all('players').entries()].filter(([uid, p]) => (p.trophies || 0) > 0 && p.mail === true && !isBanned(uid))
       .sort((a, b) => b[1].trophies - a[1].trophies).slice(0, n)
-      .map(([uid, p]) => ({ uid, name: p.name, trophies: p.trophies, icon: league(p.trophies).icon }));
+      .map(([uid, p]) => ({ uid, name: p.name, trophies: p.trophies, icon: league(p.trophies).icon, av: avOf(p) }));
     topCache = { at: now(), n, list };
     return list;
   }
@@ -222,12 +225,14 @@ function createSocial(opts = {}) {
     const members = c.members.map((uid) => {
       const p = store.get('players', uid) || { name: '?' };
       let wk = 0; for (const d of days) if (d.users && d.users[uid]) wk += d.users[uid][1] || 0;
-      return { uid, name: p.name, trophies: p.trophies || 0, icon: league(p.trophies || 0).icon, darts: p.darts || null, stats: p.stats || null,
+      return { uid, name: p.name, av: avOf(p), trophies: p.trophies || 0, icon: league(p.trophies || 0).icon, darts: p.darts || null, stats: p.stats || null,
         minutes: Math.round(p.minutes || 0), week: Math.round(wk), online: sockets.has(uid), lastSeen: p.lastSeen || null, owner: uid === c.owner,
         games: Object.values(p.games || {}).reduce((a, b) => a + b, 0) };
     });
     const chat = (store.get('clubchat', id) || { msgs: [] }).msgs.slice(-80);
-    return { id, name: c.name, desc: c.desc, code: c.members.includes(forUid) ? c.code : null, owner: c.owner, created: c.created, members, chat, max: CLUB_MAX };
+    // Beitrittsanfragen sieht nur der Club-Chef
+    const reqs = forUid === c.owner ? (c.reqs || []).map((r) => { const q = store.get('players', r.uid) || {}; return { uid: r.uid, name: q.name || r.name || '?', av: avOf(q), trophies: q.trophies || 0, icon: league(q.trophies || 0).icon, t: r.t }; }) : [];
+    return { id, name: c.name, desc: c.desc, code: c.members.includes(forUid) ? c.code : null, owner: c.owner, created: c.created, members, chat, max: CLUB_MAX, reqs };
   }
   function pushClub(id) {
     const c = store.get('clubs', id);
@@ -235,8 +240,41 @@ function createSocial(opts = {}) {
     for (const uid of c.members) for (const ws of sockets.get(uid) || []) send(ws, { t: 'club', club: clubView(id, uid) });
   }
   function clubOf(uid) { const p = store.get('players', uid); return p && p.club && store.get('clubs', p.club) ? p.club : null; }
+  function reqInfo(id) { const c = store.get('clubs', id); return c ? { id, name: c.name } : null; }
+
+  // Öffentliche Clubliste: jeder sieht alle Clubs (Name, Beschreibung, Mitglieder, Chef) – beitreten nur mit Code
+  // oder per Beitrittsanfrage, die der Club-Chef annimmt.
+  function clubList(q, forUid) {
+    const needle = clip(q, 30).toLowerCase();
+    const me = forUid ? store.get('players', forUid) : null;
+    const list = [];
+    for (const [id, c] of store.all('clubs')) {
+      if (needle && !c.name.toLowerCase().includes(needle)) continue;
+      let tr = 0; for (const uid of c.members) tr += (store.get('players', uid) || {}).trophies || 0;
+      const owner = store.get('players', c.owner) || {};
+      list.push({ id, name: c.name, desc: c.desc || '', members: c.members.length, max: CLUB_MAX, owner: owner.name || '?', trophies: tr,
+        online: c.members.filter((u) => sockets.has(u)).length, full: c.members.length >= CLUB_MAX,
+        requested: !!(me && me.clubReq === id && (c.reqs || []).some((r) => r.uid === forUid)), mine: !!(forUid && c.members.includes(forUid)) });
+    }
+    list.sort((a, b) => b.online - a.online || b.members - a.members || b.trophies - a.trophies || a.name.localeCompare(b.name));
+    return list.slice(0, 40);
+  }
+  // Mitglied aufnehmen (Code oder angenommene Anfrage)
+  function addMember(id, c, uid) {
+    const q = store.get('players', uid);
+    if (!q) return false;
+    if (!c.members.includes(uid)) c.members.push(uid);
+    c.reqs = (c.reqs || []).filter((r) => r.uid !== uid);
+    store.set('clubs', id, c);
+    // offene Anfrage bei einem anderen Club zurückziehen
+    if (q.clubReq && q.clubReq !== id) { const o = store.get('clubs', q.clubReq); if (o) { o.reqs = (o.reqs || []).filter((r) => r.uid !== uid); store.set('clubs', q.clubReq, o); } }
+    q.club = id; q.clubReq = null; store.set('players', uid, q);
+    sysMsg(id, `${q.name} ist dem Club beigetreten 👋`);
+    return true;
+  }
 
   function club(ws, m) {
+    if (m.t === 'clublist') return send(ws, { t: 'clublist', clubs: clubList(m.q, ws.user && ws.user.uid) });
     if (!ws.user && m.t === 'clubget') return send(ws, { t: 'club', club: null }); // Gast: einfach kein Club (nicht zur Anmeldung schicken)
     if (!ws.user) return send(ws, { t: 'needauth' });
     const uid = ws.user.uid, p = player(uid, ws.user.name);
@@ -244,7 +282,52 @@ function createSocial(opts = {}) {
     const mine = clubOf(uid);
     switch (m.t) {
       case 'clubget':
-        return send(ws, { t: 'club', club: mine ? clubView(mine, uid) : null });
+        return send(ws, { t: 'club', club: mine ? clubView(mine, uid) : null, req: !mine && p.clubReq ? reqInfo(p.clubReq) : null });
+      case 'clubreq': { // Beitrittsanfrage an den Club-Chef
+        if (mine) return err('Du bist schon in einem Club. Verlass ihn zuerst.');
+        const id = String(m.id || '');
+        const c = store.get('clubs', id);
+        if (!c) return err('Diesen Club gibt es nicht mehr.');
+        if (c.members.length >= CLUB_MAX) return err('Der Club ist voll.');
+        const t = now();
+        if (p.clubReqAt && t - p.clubReqAt < 5000) return err('Nicht so schnell – kurz warten.');
+        // nur eine offene Anfrage gleichzeitig: alte zurückziehen
+        if (p.clubReq && p.clubReq !== id) { const o = store.get('clubs', p.clubReq); if (o) { o.reqs = (o.reqs || []).filter((r) => r.uid !== uid); store.set('clubs', p.clubReq, o); pushClub(p.clubReq); } }
+        c.reqs = (c.reqs || []).filter((r) => r.uid !== uid);
+        if (c.reqs.length >= 50) c.reqs.shift();
+        c.reqs.push({ uid, name: p.name, t });
+        store.set('clubs', id, c);
+        p.clubReq = id; p.clubReqAt = t; store.set('players', uid, p);
+        toUid(c.owner, { t: 'clubreqnew', club: c.name, from: p.name });
+        pushClub(id); // Chef sieht die Anfrage sofort
+        return send(ws, { t: 'club', club: null, req: reqInfo(id) });
+      }
+      case 'clubreqcancel': {
+        if (p.clubReq) { const o = store.get('clubs', p.clubReq); if (o) { o.reqs = (o.reqs || []).filter((r) => r.uid !== uid); store.set('clubs', p.clubReq, o); pushClub(p.clubReq); } }
+        p.clubReq = null; store.set('players', uid, p);
+        return send(ws, { t: 'club', club: mine ? clubView(mine, uid) : null, req: null });
+      }
+      case 'clubanswer': { // Chef nimmt eine Anfrage an oder lehnt sie ab
+        const c = mine && store.get('clubs', mine);
+        if (!c || c.owner !== uid) return err('Nur der Club-Chef kann Anfragen beantworten.');
+        const who = String(m.uid || '');
+        if (!(c.reqs || []).some((r) => r.uid === who)) return pushClub(mine);
+        const q = store.get('players', who);
+        if (m.ok) {
+          if (c.members.length >= CLUB_MAX) return err('Der Club ist voll.');
+          if (!q || clubOf(who)) { c.reqs = c.reqs.filter((r) => r.uid !== who); store.set('clubs', mine, c); return pushClub(mine); }
+          addMember(mine, c, who);
+          pushClub(mine);
+          toUid(who, { t: 'club', club: clubView(mine, who), joined: true }); // Begrüßung beim Neuen
+          return;
+        } else {
+          c.reqs = c.reqs.filter((r) => r.uid !== who);
+          store.set('clubs', mine, c);
+          if (q && q.clubReq === mine) { q.clubReq = null; store.set('players', who, q); }
+          toUid(who, { t: 'club', club: null, req: null, declined: c.name });
+        }
+        return pushClub(mine);
+      }
       case 'clubcreate': {
         if (mine) return err('Du bist schon in einem Club.');
         const name = clip(m.name, 30);
@@ -253,7 +336,8 @@ function createSocial(opts = {}) {
         const id = crypto.randomBytes(8).toString('hex');
         store.set('clubs', id, { name, desc: clip(m.desc, 200), code: clubCode(), owner: uid, members: [uid], created: now() });
         store.set('clubchat', id, { msgs: [{ id: 's' + now(), uid: '', name: 'DartScan', text: `Club „${name}“ wurde gegründet 🎯`, t: now(), sys: true }] });
-        p.club = id; store.set('players', uid, p);
+        if (p.clubReq) { const o = store.get('clubs', p.clubReq); if (o) { o.reqs = (o.reqs || []).filter((r) => r.uid !== uid); store.set('clubs', p.clubReq, o); } }
+        p.club = id; p.clubReq = null; store.set('players', uid, p);
         return pushClub(id);
       }
       case 'clubjoin': {
@@ -263,10 +347,7 @@ function createSocial(opts = {}) {
         if (!entry) return err('Club nicht gefunden – Code prüfen.');
         const [id, c] = entry;
         if (c.members.length >= CLUB_MAX) return err('Der Club ist voll.');
-        if (!c.members.includes(uid)) c.members.push(uid);
-        store.set('clubs', id, c);
-        p.club = id; store.set('players', uid, p);
-        sysMsg(id, `${p.name} ist dem Club beigetreten 👋`);
+        addMember(id, c, uid);
         return pushClub(id);
       }
       case 'clubleave': {
@@ -445,7 +526,7 @@ function createSocial(opts = {}) {
     };
   }
 
-  const TYPES = new Set(['hello', 'activity', 'gamedone', 'statsync', 'setdarts', 'profile', 'trophytop', 'clubget', 'clubcreate', 'clubjoin', 'clubleave', 'clubkick', 'clubedit', 'clubmsg', 'clubdelmsg', 'weekly', 'weeklyreg', 'weeklyunreg', 'preport']);
+  const TYPES = new Set(['hello', 'activity', 'gamedone', 'statsync', 'setdarts', 'setav', 'profile', 'trophytop', 'clubget', 'clubcreate', 'clubjoin', 'clubleave', 'clubkick', 'clubedit', 'clubmsg', 'clubdelmsg', 'clublist', 'clubreq', 'clubreqcancel', 'clubanswer', 'weekly', 'weeklyreg', 'weeklyunreg', 'preport']);
   function handle(ws, m, ctx = {}) {
     switch (m.t) {
       case 'hello': return hello(ws, m);
@@ -453,6 +534,17 @@ function createSocial(opts = {}) {
       case 'gamedone': return gameDone(ws, m);
       case 'statsync': return statSync(ws, m);
       case 'setdarts': return setDarts(ws, m);
+      case 'setav': { // eigenes Profilbild (Symbol) wählen
+        if (!ws.user) return send(ws, { t: 'needauth' });
+        const av = m.av == null || m.av === '' ? null : String(m.av);
+        if (av && !AVATARS.has(av)) return;
+        const p = player(ws.user.uid, ws.user.name);
+        p.av = av; store.set('players', ws.user.uid, p);
+        topCache = null;
+        const cid = clubOf(ws.user.uid);
+        if (cid) pushClub(cid); // Clubmitglieder sehen das neue Bild gleich
+        return send(ws, { t: 'me', me: publicProfile(ws.user.uid) });
+      }
       case 'profile': return send(ws, { t: 'profile', profile: publicProfile(String(m.uid || '')) });
       case 'trophytop': return send(ws, { t: 'trophytop', list: trophyTop(50) });
       case 'preport': return preport(ws, m);

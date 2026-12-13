@@ -108,6 +108,38 @@ const ok = (c, m) => { assert(c, m); pass++; };
   social.handle(G, { t: 'clubcreate', name: 'Gast' });
   ok(G.last('needauth'), 'Club nur mit Konto');
 
+  // Öffentliche Clubliste + Beitrittsanfrage an den Chef
+  social.handle(G, { t: 'clublist', q: '' });
+  const dir = G.last('clublist').clubs;
+  ok(dir.length === 1 && dir[0].name === 'Triple Trouble' && dir[0].members === 1 && !('code' in dir[0]), 'Clubliste für alle sichtbar – ohne Einladungscode');
+  social.handle(G, { t: 'clublist', q: 'xyz' });
+  ok(G.last('clublist').clubs.length === 0, 'Clubsuche filtert');
+  social.handle(C, { t: 'clubreq', id: dir[0].id });
+  ok(C.last('club').req && C.last('club').req.name === 'Triple Trouble', 'Anfrage gesendet');
+  ok(A.last('clubreqnew').from === 'Chris' && A.last('club').club.reqs.length === 1, 'Chef bekommt die Anfrage');
+  social.handle(C, { t: 'clublist', q: '' });
+  ok(C.last('clublist').clubs[0].requested === true, 'Liste zeigt „Anfrage gesendet“');
+  social.handle(B, { t: 'clubanswer', uid: 'uc', ok: true });
+  ok(/Club-Chef/.test(B.last('error').msg), 'nur der Chef beantwortet Anfragen');
+  social.handle(A, { t: 'clubanswer', uid: 'uc', ok: false });
+  ok(C.last('club').declined === 'Triple Trouble' && A.last('club').club.reqs.length === 0, 'Ablehnen');
+  t += 6000;
+  social.handle(C, { t: 'clubreq', id: dir[0].id });
+  social.handle(A, { t: 'clubanswer', uid: 'uc', ok: true });
+  ok(C.last('club').club && C.last('club').club.members.length === 2 && C.last('club').joined, 'Annehmen: Chris ist im Club');
+  ok(!store.get('players', 'uc').clubReq, 'offene Anfrage erledigt');
+  social.handle(C, { t: 'setav', av: '🐼' });
+  ok(A.last('club').club.members.find((x) => x.uid === 'uc').av === '🐼', 'neues Profilbild kommt sofort bei den Clubmitgliedern an');
+  social.handle(C, { t: 'clubleave' });
+
+  // Profilbild (nur Symbole aus der Auswahl)
+  social.handle(A, { t: 'setav', av: '🦊' });
+  ok(A.last('me').me.av === '🦊' && social.publicProfile('ua').av === '🦊', 'Profilbild gespeichert');
+  social.handle(A, { t: 'setav', av: '<img src=x>' });
+  ok(social.publicProfile('ua').av === '🦊', 'fremde Werte werden ignoriert');
+  social.handle(A, { t: 'clubget' });
+  ok(A.last('club').club.members.find((x) => x.uid === 'ua').av === '🦊', 'Profilbild in der Mitgliederliste');
+
   // Spielzeit
   social.handle(A, { t: 'activity', screen: 'game', mode: 'quick', playing: true });
   t += 60e3;
@@ -189,8 +221,8 @@ const ok = (c, m) => { assert(c, m); pass++; };
   ok(allowed === 6, 'Bremse pro Zeitfenster');
   const fake = {}; let okMsgs = 0; for (let i = 0; i < 400; i++) if (gd.msg(fake, 100)) okMsgs++;
   ok(okMsgs < 200, 'Nachrichten-Flut wird gestoppt');
-  let conns = 0; for (let i = 0; i < 40; i++) if (gd.connOpen('1.2.3.4')) conns++;
-  ok(conns === 30, 'höchstens 30 Verbindungen pro Adresse');
+  let conns = 0; for (let i = 0; i < 150; i++) if (gd.connOpen('1.2.3.4')) conns++;
+  ok(conns === 120, 'höchstens 120 Verbindungen pro Adresse (Mobilfunk teilt sich Adressen)');
 
   console.log(`Gemeinschafts-Tests ok (${pass})`);
 })().catch((e) => { console.error(e); process.exit(1); });

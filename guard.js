@@ -20,7 +20,7 @@ const CSP = [
 
 function createGuard(opts = {}) {
   const now = opts.now || (() => Date.now());
-  const MAX_CONN_PER_IP = opts.maxConn || 30;
+  const MAX_CONN_PER_IP = opts.maxConn || 120; // Mobilfunk: viele Handys teilen sich eine IP-Adresse
   const hits = new Map(); // key -> [Zeitpunkte]
   const conns = new Map(); // ip -> Anzahl
 

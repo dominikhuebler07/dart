@@ -227,6 +227,7 @@ function createLinks(opts = {}) {
         const L = ws.link;
         if (!(L && (L.role === 'cam' || L.role === 'cam2') && L.ctl)) return;
         if (typeof m.img !== 'string' || m.img.length > 200e3 || !m.img.startsWith('data:image/jpeg;base64,')) return;
+        if (L.ctl.bufferedAmount > 600e3) return; // Laptop kommt nicht nach: Bild auslassen statt stauen
         send(L.ctl, { t: 'camframe', code: L.code, role: L.role, img: m.img, label: typeof m.label === 'string' ? m.label.slice(0, 12) : null });
         return;
       }

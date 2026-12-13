@@ -287,6 +287,39 @@
     return n ? a[n >> 1] : 0;
   }
 
+  // ---------- Scheibensuche im Hintergrund (Web Worker) ----------
+  // Ein Suchlauf kann auf schwachen Handys Sekunden dauern. Im Worker blockiert er die Seite nicht.
+  let fw = null, fwFailed = false;
+  function finderWorker() {
+    if (fwFailed || typeof Worker === 'undefined' || typeof document === 'undefined') return null;
+    if (fw) return fw;
+    try {
+      const meta = document.querySelector('meta[name="ds-build"]');
+      const worker = new Worker('finder-worker.js' + (meta ? '?v=' + encodeURIComponent(meta.content) : ''));
+      const pending = new Map();
+      let seq = 0;
+      const failAll = () => { for (const p of pending.values()) p.rej(new Error('Worker')); pending.clear(); };
+      worker.onmessage = (e) => {
+        const d = e.data || {}, p = pending.get(d.id);
+        if (!p) return;
+        pending.delete(d.id);
+        if (d.err) p.rej(new Error(d.err)); else p.res({ r: d.r, ms: d.ms });
+      };
+      worker.onerror = (e) => { if (e && e.preventDefault) e.preventDefault(); fwFailed = true; fw = null; failAll(); try { worker.terminate(); } catch (_) {} };
+      fw = {
+        busy: () => pending.size > 0,
+        run(buf, w, h) {
+          return new Promise((res, rej) => {
+            const id = ++seq;
+            pending.set(id, { res, rej });
+            try { worker.postMessage({ id, buf, w, h }, [buf]); } catch (x) { pending.delete(id); rej(x); }
+          });
+        },
+      };
+      return fw;
+    } catch (_) { fwFailed = true; return null; }
+  }
+
   // ---------- Detektor (Browser) ----------
   class DartDetector {
     constructor(cb = {}) {
@@ -492,6 +525,7 @@
     // Zoom/Ausschnitt ändern. Die Kalibrierung wird mit umgerechnet (Hardware-Zoom = Skalierung um die Bildmitte).
     setView(view, hz = this.hz) {
       const ov = this.view, oh = this.hz;
+      this.skipRealignOnce = false; // neuer Ausschnitt: immer nachmessen
       this.view = view;
       this.hz = hz;
       if (!this.calib) return;
@@ -1033,9 +1067,30 @@
     autoCalibrate() {
       this.freshFrame();
       if (!this.rgba || !this.w) return null;
-      const r = F.autoFind(this.rgba, this.w, this.h);
+      const r = F.findBoard(this.rgba, this.w, this.h);
       if (!r || r.quality < MIN_QUALITY) return null;
-      return { pts: this.fromFinder(r.pts), quality: r.quality };
+      return { pts: this.fromFinder(r.pts), quality: r.quality, mode: r.mode || 0 };
+    }
+    // Wie autoCalibrate, aber im Hintergrund (Worker). Ändert sich währenddessen Ausschnitt oder Bildgröße,
+    // ist das Ergebnis veraltet und wird verworfen (null).
+    autoCalibrateAsync() {
+      this.freshFrame();
+      if (!this.rgba || !this.w) return Promise.resolve(null);
+      const w = this.w, h = this.h, v = this.view, key = [w, h, v.x, v.y, v.w, v.h, this.hz].join();
+      const finish = (r, ms) => {
+        if (ms != null) this.searchMs = ms;
+        if (!r || r.quality < MIN_QUALITY) return null;
+        const v2 = this.view;
+        if ([this.w, this.h, v2.x, v2.y, v2.w, v2.h, this.hz].join() !== key) return null;
+        return { pts: r.pts.map(([x, y]) => [(x + 0.5) / w, (y + 0.5) / h]), quality: r.quality, mode: r.mode || 0 };
+      };
+      const W = finderWorker();
+      if (!W) {
+        const t0 = Date.now();
+        return Promise.resolve(finish(F.findBoard(this.rgba, w, h), Date.now() - t0));
+      }
+      const buf = new Uint8ClampedArray(this.rgba).buffer; // Kopie – das Bild hier wird weiter benutzt
+      return W.run(buf, w, h).then(({ r, ms }) => finish(r, ms), () => null);
     }
 
     // BoardFinder rechnet mit Pixelmitten auf ganzen Zahlen (Pixel x = Koordinate x), normiert gilt die Mitte von
@@ -1045,9 +1100,26 @@
 
     refineCalibration(ptsNorm) {
       if (!this.rgba || !this.w) return null;
-      const maps = F.colorMaps(this.rgba, this.w, this.h);
+      const maps = F.colorMaps(this.rgba, this.w, this.h, this.colorMode || 0);
       const r = F.refine(maps, this.toFinder(ptsNorm), { search: 8, edges: true });
       return { pts: this.fromFinder(r.pts), quality: r.quality };
+    }
+    // Wie refineCalibration, probiert aber alle Farbaufbereitungen (normal, kräftiger, mit Weißabgleich) –
+    // für von Hand gesetzte Punkte bei warmem oder schwachem Licht. Liefert zusätzlich mode.
+    refineCalibrationBest(ptsNorm) {
+      this.freshFrame();
+      if (!this.rgba || !this.w) return null;
+      let best = null;
+      for (const mode of [this.colorMode || 0, 0, 1, 2]) {
+        if (best && best.tried && best.tried.includes(mode)) continue;
+        const maps = F.colorMaps(this.rgba, this.w, this.h, mode);
+        const r = F.refine(maps, this.toFinder(ptsNorm), { search: 8, edges: true });
+        const tried = best ? best.tried.concat(mode) : [mode];
+        if (!best || r.quality > best.quality) best = { pts: this.fromFinder(r.pts), quality: r.quality, mode, tried };
+        else best.tried = tried;
+        if (best.quality > 0.35) break;
+      }
+      return best && { pts: best.pts, quality: best.quality, mode: best.mode };
     }
 
     // Die 20 richtig setzen (siehe BoardFinder.chooseRotation). ptsNorm/prevNorm: normierte Bildpunkte (0..1)
@@ -1069,7 +1141,7 @@
       this.ensureGray();
       const { w, h } = this;
       const old = this.toFinder(this.calib);
-      const maps = F.colorMaps(this.rgba, w, h);
+      const maps = F.colorMaps(this.rgba, w, h, this.colorMode || 0);
       const r = F.refine(maps, old, { search });
       this.quality = r.quality;
       if (r.quality < MIN_QUALITY) {
@@ -1180,7 +1252,8 @@
       if (!this.prevSm) {
         this.prevSm = this.sm.slice();
         this.ensureGray();
-        if (this.autoTrack) this.realign(40); // Lage seit dem letzten Mal geprüft
+        if (this.autoTrack && !this.skipRealignOnce) this.realign(40); // Lage seit dem letzten Mal geprüft
+        this.skipRealignOnce = false;
         if (this.freshAfterView) {
           this.freshAfterView = false;
           const noDarts = !this.turnDarts;

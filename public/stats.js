@@ -147,17 +147,21 @@
   }
 
   // Eintrag für die Weltrangliste
-  function leaderboardEntry(s, name, photo) {
+  function leaderboardEntry(s, name, photo, av) {
     const sm = summary(s);
-    const avg = Math.round(sm.avg * 100) / 100;
-    return {
+    const avg = Math.min(180, Math.max(0, Math.round(sm.avg * 100) / 100 || 0));
+    const int = (v) => Math.max(0, Math.round(Number(v) || 0));
+    const e = {
       name: String(name || 'Spieler').slice(0, 24),
       photo: photo || '',
-      avg, darts: s.darts, games: s.games, wins: s.wins,
-      t180: s.t180, bestCheckout: s.bestCheckout, bestAvg: s.bestAvg,
+      avg, darts: int(s.darts), games: int(s.games), wins: int(s.wins),
+      // Höchstes Finish: Single-Out erlaubt bis 180, die Rangliste wertet (wie üblich) höchstens 170
+      t180: int(s.t180), bestCheckout: Math.min(170, int(s.bestCheckout)), bestAvg: Math.min(180, Math.max(0, Number(s.bestAvg) || 0)),
       // nur mit genug Pfeilen in der Average-Wertung (sonst reicht eine Glücksaufnahme)
       rankAvg: s.darts >= 99 ? avg : 0,
     };
+    if (av) e.av = String(av).slice(0, 8);
+    return e;
   }
 
   return { empty, fieldKey, fieldLabel, recordTurn, recordGame, merge, summary, leaderboardEntry, MAX_HITS };
