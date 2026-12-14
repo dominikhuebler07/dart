@@ -425,7 +425,7 @@
     try { if (acct().getToken && acct().user) token = await acct().getToken(); } catch (_) {}
     const meta = {
       screen: DS.screen, mode: currentMode(), version: (document.querySelector('meta[name="ds-version"]') || {}).content, build: (document.querySelector('meta[name="ds-build"]') || {}).content,
-      ua: navigator.userAgent, size: `${innerWidth}×${innerHeight} @${devicePixelRatio}`, cam: (DS.isStreaming && DS.isStreaming() ? 'an' : 'aus') + (DS.camWatchInfo && DS.camWatchInfo() ? ' · ' + DS.camWatchInfo() : ''), errors: errors.join('\n'), url: location.pathname + location.search,
+      ua: navigator.userAgent, size: `${innerWidth}×${innerHeight} @${devicePixelRatio}`, cam: (DS.isStreaming && DS.isStreaming() ? 'an' : 'aus') + (DS.camWatchInfo && DS.camWatchInfo() ? ' · ' + DS.camWatchInfo() : '') + (DS.searchDiag && DS.isStreaming && DS.isStreaming() ? ' · ' + DS.searchDiag() : ''), errors: errors.join('\n'), url: location.pathname + location.search,
     };
     try {
       const r = await fetch('/api/bug', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ text, img, meta, token, name: DS.settings.name || '' }) });

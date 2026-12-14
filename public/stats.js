@@ -99,12 +99,32 @@
     if (g.n180) h.n180 = g.n180;
     if (g.f9 != null) h.f9 = Math.round(g.f9 * 100) / 100;
     if (g.solo) h.solo = true;
+    if (g.ff) h.ff = true; // Sieg, weil der Gegner aufgegeben hat
     if (g.legs) h.legs = g.legs;
     s.history.push(h);
     // nur die neuesten 20 Spiele behalten alle Aufnahmen (spart Speicher)
     if (s.history.length > 20) for (let i = 0; i < s.history.length - 20; i++) delete s.history[i].turns;
     if (s.history.length > MAX_HISTORY) s.history.splice(0, s.history.length - MAX_HISTORY);
     s.updated = Date.now();
+    return true;
+  }
+
+  // Bis Version 2.9.8 zählte ein Sieg durch Aufgabe des Gegners die Restpunkte als Finish (Spielprotokoll: als
+  // letzte Aufnahme, auf 180 begrenzt; Finish auf 170 begrenzt). Ein Höchstes Finish über 170 ist sicher falsch –
+  // dann aus den gespeicherten Spielen neu bestimmen und die falschen Einträge bereinigen. true = geändert
+  const IMPOSSIBLE = new Set([159, 162, 163, 165, 166, 168, 169]);
+  function repair(s) {
+    if (!s || !(s.bestCheckout > 170)) return false;
+    let best = 0;
+    for (const h of s.history || []) {
+      if (h.co === 170 && Array.isArray(h.turns) && h.turns[h.turns.length - 1] === 180) {
+        h.turns.pop(); delete h.co; h.ff = true;
+        if (h.n180) h.n180--;
+        continue;
+      }
+      if (h.co > 0 && h.co < 170 && !IMPOSSIBLE.has(h.co)) best = Math.max(best, h.co);
+    }
+    s.bestCheckout = best;
     return true;
   }
 
@@ -117,6 +137,7 @@
     s.hits = [...(a.hits || []), ...(b.hits || [])].slice(-MAX_HITS * 2);
     s.history = [...(a.history || []), ...(b.history || [])].sort((x, y) => x.t - y.t).slice(-MAX_HISTORY);
     s.keys = [...new Set([...(a.keys || []), ...(b.keys || [])])].slice(-MAX_KEYS);
+    repair(s);
     s.updated = Date.now();
     return s;
   }
@@ -164,5 +185,5 @@
     return e;
   }
 
-  return { empty, fieldKey, fieldLabel, recordTurn, recordGame, merge, summary, leaderboardEntry, MAX_HITS };
+  return { empty, fieldKey, fieldLabel, recordTurn, recordGame, merge, repair, summary, leaderboardEntry, MAX_HITS };
 });

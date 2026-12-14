@@ -12,7 +12,7 @@
   // ================= Statistik speichern & synchronisieren =================
   let user = null;
   const keyFor = () => 'ds.stats.' + (user ? user.uid : 'guest');
-  const load = (k = keyFor()) => { const s = LS.get(k, null); return s && s.v ? Object.assign(S.empty(), s) : S.empty(); };
+  const load = (k = keyFor()) => { const s = LS.get(k, null); const o = s && s.v ? Object.assign(S.empty(), s) : S.empty(); if (S.repair(o)) LS.set(k, o); return o; };
   let stats = load();
   let sync = { state: 'local', msg: '' };
 
@@ -108,6 +108,7 @@
         try {
           const cloud = await acct().loadStats();
           if (cloud && (cloud.updated || 0) >= (stats.updated || 0)) stats = Object.assign(S.empty(), cloud);
+          if (S.repair(stats)) { stats.updated = Date.now(); LS.set(keyFor(), stats); } // falsches „Höchstes Finish“ von Aufgabe-Siegen
           // Würfe, die vorher ohne Anmeldung auf diesem Gerät gespielt wurden, ins Konto übernehmen
           const guest = load('ds.stats.guest');
           if (guest.darts > 0) {
@@ -140,18 +141,24 @@
       if (S.recordTurn(stats, { darts: h.darts, bust: h.bust, startScore: start }, { key: `${g.id}:${me}:${i}`, doubleOut: g.doubleOut, legTurn: i })) changed = true;
     });
     if (g.finished) {
-      if (g.winner === p.id && g.current === me) {
-        const t = g.turn;
-        if (S.recordTurn(stats, { darts: t.darts, bust: false, won: true, startScore: t.startScore }, { key: `${g.id}:${me}:F`, doubleOut: g.doubleOut, legTurn: p.history.length })) changed = true;
+      const t = g.turn;
+      const tDarts = (t && t.darts ? t.darts : []).filter((d) => !d.void);
+      const tSum = tDarts.reduce((a, d) => a + (d.value || 0), 0);
+      // Echtes Finish nur, wenn die Pfeile der letzten Aufnahme den Rest genau auf 0 gebracht haben.
+      // Gibt der Gegner online auf, ist das Spiel auch „gewonnen“ – das ist aber kein Finish (früher wurden
+      // dann die Restpunkte als Finish gezählt, z. B. 170 statt 56).
+      const realOut = g.winner === p.id && g.current === me && tDarts.length > 0 && tSum === t.startScore;
+      if (g.current === me && tDarts.length) {
+        if (S.recordTurn(stats, { darts: t.darts, bust: false, won: realOut, startScore: t.startScore }, { key: `${g.id}:${me}:F`, doubleOut: g.doubleOut, legTurn: p.history.length })) changed = true;
       }
       const st = Game.stats(g, me);
       const turns = p.history.map((h) => (h.bust ? 0 : h.scored));
       const won = g.winner === p.id;
-      if (won && g.current === me) turns.push(g.turn.startScore);
+      if (g.current === me && tDarts.length) turns.push(tSum);
       const mode = g.bots ? 'bot' : DS.mode === 'online' && DS.room ? DS.room.kind : DS.mode === 'tourn' ? 'tourn' : DS.mode;
       const opp = g.players.filter((x, i) => i !== me).map((x) => x.name);
       if (S.recordGame(stats, { key: `${g.id}:${me}`, avg: st.avg, darts: st.darts, won, mode, start: g.startScore,
-        opp, turns, co: won ? g.turn.startScore : 0, n180: turns.filter((x) => x === 180).length, f9: turns.length ? (turns.slice(0, 3).reduce((a, b) => a + b, 0) / Math.min(3, turns.length)) : 0,
+        opp, turns, co: realOut ? t.startScore : 0, ff: won && !realOut, n180: turns.filter((x) => x === 180).length, f9: turns.length ? (turns.slice(0, 3).reduce((a, b) => a + b, 0) / Math.min(3, turns.length)) : 0,
         solo: g.players.length === 1, legs: p.legs || 0 })) {
         changed = true;
         if (DS.onGameRecorded) DS.onGameRecorded(mode);
@@ -422,7 +429,7 @@
     return `<section class="panel games-panel">
       <div class="panel-head"><h3>Letzte Spiele</h3><span class="muted small">${list.length} gespeichert</span></div>
       <ul class="games">${list.slice(0, gamesShown).map((g, i) => {
-        const res = g.solo ? '<span class="res solo">Solo</span>' : g.won ? '<span class="res win">Sieg</span>' : '<span class="res loss">Niederlage</span>';
+        const res = g.solo ? '<span class="res solo">Solo</span>' : g.won && g.ff ? '<span class="res win" title="Gegner hat aufgegeben">Sieg (Aufgabe)</span>' : g.won ? '<span class="res win">Sieg</span>' : '<span class="res loss">Niederlage</span>';
         const opp = g.opp && g.opp.length ? (g.mode === 'bot' ? g.opp.map((x) => esc(x.replace(/^Bot · /, ''))).join(', ') : 'gegen ' + g.opp.map(esc).join(', ')) : '';
         return `<li><button class="game-row" data-gi="${i}" aria-expanded="false">
             <span class="g-main"><b>${g.start || 501}</b> · ${esc(MODE_NAME[g.mode] || 'Spiel')} ${opp ? `<span class="muted">${opp}</span>` : ''}</span>

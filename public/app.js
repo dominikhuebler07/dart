@@ -1164,7 +1164,7 @@
     $('#s-sfx').checked = !!(window.Sound && window.Sound.on);
     $('#s-music').checked = !!(window.Music && window.Music.on);
     $('#s-version').textContent = 'DartScan ' + (APP_VERSION || '?') + (BUILD ? ' · ' + BUILD : '');
-    $('#s-autozoom').checked = settings.autoZoom !== false;
+    $('#s-autozoom').checked = settings.autoZoom2 === true;
     renderVoices();
     $('#s-direct').checked = settings.voiceDirect !== false;
     updateReportCount();
@@ -1196,8 +1196,8 @@
   $('#s-music').onchange = (e) => { if (window.Music) window.Music.on = e.target.checked; };
   $('#s-sfx').onchange = (e) => { if (window.Sound) { window.Sound.on = e.target.checked; if (e.target.checked) window.Sound.hit(3); } };
   $('#s-autozoom').onchange = (e) => {
-    settings.autoZoom = e.target.checked; saveSettings();
-    if (settings.autoZoom) maybeAutoZoom(true); else applyZoom({ z: 1, cx: 0.5, cy: 0.5 });
+    settings.autoZoom2 = e.target.checked; saveSettings();
+    if (settings.autoZoom2) maybeAutoZoom(true); else applyZoom({ z: 1, cx: 0.5, cy: 0.5 });
   };
   $('#s-track').onchange = (e) => { settings.autoTrack = e.target.checked; detector.autoTrack = settings.autoTrack; saveSettings(); };
   $('#s-automiss').onchange = (e) => { settings.autoMiss = e.target.checked; detector.autoMiss = settings.autoMiss; saveSettings(); };
@@ -1500,12 +1500,15 @@
     hwCaps = null;
     try {
       const c = track().getCapabilities ? track().getCapabilities() : {};
-      if (c.zoom && c.zoom.max > Math.max(1, c.zoom.min)) hwCaps = { min: Math.max(1, c.zoom.min), max: c.zoom.max };
+      // Hardware-Zoom bewusst nicht benutzen: am iPhone wechselt dabei teils die Linse, das Bild springt und das Raster
+      // passt nicht mehr. Gezoomt wird nur digital (Ausschnitt) – stabil und für die Erkennung genauso gut.
+      void c;
     } catch (_) {}
     hwActual = 1;
     updateZoomRow();
     enableMotion();
-    await applyZoom(zoom, false, true);
+    Object.assign(zoom, { z: 1, cx: 0.5, cy: 0.5 });
+    await applyZoom(zoom, true, true);
     detector.start(video);
     resUpgraded = false;
     setTimeout(() => upgradeResolution(), 3000);
@@ -2079,7 +2082,7 @@
   // wird nicht blind übernommen (Handy steht oft etwas anders -> Raster rastet sonst eine Zahl daneben ein).
   let searchNow = false, searchFresh = false, searchBusy = false, verifyOn = false, verifyTries = 0, lostTick = 0, lastOrient = null;
   // Rückt die Suche nichts, wird seltener gesucht (Akku, Rechenzeit) – „Neu suchen“ oder Kamerastart setzen das zurück
-  let searchFails = 0, nextSearchAt = 0, noBoardSince = 0;
+  let searchFails = 0, nextSearchAt = 0, noBoardSince = 0, lastCheckAt = Date.now(), periodicCheck = false, movingSkips = 0, lastMoveSeen = 0, checkAfterMove = false;
   function startVerify() { verifyOn = true; verifyTries = 0; }
   setInterval(() => {
     if (!stream || searchBusy || !detector.rgba) return;
@@ -2088,12 +2091,22 @@
     const lostFor = detector.H && detector.lost && lostSince ? Date.now() - lostSince : 0;
     // lange verloren und gezoomt: erst wieder das ganze Bild ansehen
     if (lostFor > 9000 && zoom.z > 1.01) { applyZoom({ z: 1, cx: 0.5, cy: 0.5 }, true, true); lostSince = Date.now() - 2600; startVerify(); return; }
-    const lostLong = lostFor > 2500;
+    // verloren, weil das Handy bewegt wurde (nicht nur verdeckt): gleich suchen statt 2,5 s zu warten
+    const lostLong = lostFor > 2500 || (lostFor > 300 && Date.now() - Math.max(detector.camMovedAt || 0, grav.shakeUntil || 0) < 4000);
     if (lostLong && !inSetup && !searchNow && !verifyOn && ++lostTick % 3) return; // verdeckt (z. B. beim Ziehen): seltener suchen
+    // Kontrolle im Hintergrund: alle 20 s (wenn keine Pfeile stecken) nachsehen, ob das Raster noch zur Scheibe passt –
+    // sonst bliebe ein verschobenes Raster stehen, solange das Nachführen „irgendetwas“ Passendes findet
+    if (!inSetup && detector.H && !detector.lost && !verifyOn && !searchNow && Date.now() - lastCheckAt > 20000 && !detector.dartsIn() && detector.phase !== 'pull') { startVerify(); periodicCheck = true; }
+    // Handy wurde bewegt (z. B. gerade aufs Stativ gestellt): sobald es 1 s ruhig steht, einmal frisch suchen und
+    // vergleichen – das Nachführen allein kann nach großen Bewegungen an der falschen Stelle hängen bleiben
+    const camMoved = Math.max(detector.camMovedAt || 0, grav.shakeUntil || 0);
+    if (camMoved > lastMoveSeen) { lastMoveSeen = camMoved; checkAfterMove = true; }
+    if (checkAfterMove && detector.H && Date.now() - camMoved > 1000 && !detector.dartsIn()) { checkAfterMove = false; if (!inSetup) startVerify(); }
     if (!(inSetup || !detector.H || lostLong || searchNow || verifyOn)) { maybeAutoZoom(false); return; }
     if (!searchNow && Date.now() < nextSearchAt) return;
     searchBusy = true;
-    const started = { lostLong, verify: verifyOn, now: searchNow };
+    const started = { lostLong, verify: verifyOn, now: searchNow, periodic: periodicCheck };
+    periodicCheck = false;
     detector.autoCalibrateAsync()
       .then((r) => onSearchResult(r, started))
       .catch((e) => console.warn('Scheibensuche', e))
@@ -2111,20 +2124,27 @@
       searchNow = false;
       if (verifyOn) {
         verifyTries++;
-        if (verifyTries >= 3 && zoom.z > 1.01) { applyZoom({ z: 1, cx: 0.5, cy: 0.5 }, true, true); verifyTries = 0; }
-        else if (verifyTries >= 6) verifyOn = false; // alte Kalibrierung behalten (wird laufend nachgeführt)
+        if (verifyTries >= 2 && zoom.z > 1.01) { applyZoom({ z: 1, cx: 0.5, cy: 0.5 }, true, true); verifyTries = 0; }
+        // weitersuchen, bis die Scheibe bestätigt ist – nur seltener (die alte Kalibrierung bleibt so lange stehen)
+        if (verifyTries >= 6) nextSearchAt = Date.now() + Math.min(5000, 1000 + 400 * verifyTries);
       }
       if (inSetup) updateCalibHint();
       else if (!detector.H) setCamStatus('Suche die Scheibe … (ganze Scheibe ins Bild, Licht an)');
       updateCamHelp();
       return;
     }
-    searchFails = 0; nextSearchAt = 0;
+    // Handy wird gerade bewegt (Bild oder Lagesensor): Ergebnis nicht übernehmen, gleich nochmal suchen
+    if ((Date.now() < grav.shakeUntil || Date.now() - (detector.camMovedAt || 0) < 800) && movingSkips < 4) {
+      movingSkips++; nextSearchAt = Date.now() + 500; if (started.verify) verifyOn = true; if (started.now) searchNow = true;
+      return;
+    }
+    movingSkips = 0;
+    searchFails = 0; nextSearchAt = 0; lastCheckAt = Date.now();
     const lostFor = detector.H && detector.lost && lostSince ? Date.now() - lostSince : 0;
     const lostLong = started.lostLong || lostFor > 2500;
     const prev = detector.calib;
     // Bisherige Ausrichtung nur nutzen, wenn sie verlässlich ist: vom Nutzer angetippt oder gerade erst verloren
-    const usePrev = prev && !searchFresh && (detector.userOriented || lostLong);
+    const usePrev = prev && !searchFresh && (detector.userOriented || lostLong || started.periodic);
     const o = detector.orientPts(r.pts, { upAngle: upAngle(), prev: usePrev ? prev : null });
     lastOrient = { how: o.how, up: upAngle(), t: Date.now() };
     const pts = o.pts;
@@ -2135,6 +2155,8 @@
       // passt die alte Kalibrierung (gleiche Lage, gleiche 20, gleich gut)? Dann bleibt sie – kein Springen
       const moved = Math.max(...pts.map((p, i) => Math.hypot(p[0] - prev[i][0], p[1] - prev[i][1])));
       if (moved < 0.012 && (detector.quality || 0) >= r.quality - 0.03) { detector.colorMode = r.mode; maybeAutoZoom(true); updateCamHelp(); return; }
+      // Hintergrund-Kontrolle: nur umstellen, wenn das neue Raster klar besser passt
+      if (started.periodic && moved < 0.05 && r.quality < (detector.quality || 0) + 0.04) { updateCamHelp(); return; }
     }
     calFromOld = false;
     detector.colorMode = r.mode || 0; // Farbaufbereitung, mit der die Scheibe gefunden wurde (z. B. Weißabgleich bei warmem Licht)
@@ -2156,7 +2178,8 @@
     updateCamHelp();
     if (!inSetup) setTimeout(() => maybeAutoZoom(true), 200);
   }
-  window.DS.searchInfo = () => ({ fails: searchFails, lastMs: detector.searchMs || null, busy: searchBusy });
+  window.DS.searchDiag = () => `Suche ${detector.searchOk || 0}/${detector.searchN || 0} ok${detector.searchLastQ ? ', q ' + detector.searchLastQ.toFixed(2) : ''}${detector.searchMs ? ', ' + detector.searchMs + ' ms' : ''}${detector.searchErr ? ', Fehler: ' + detector.searchErr : ''} · Scheibe ${detector.H ? (detector.lost ? 'verloren' : 'erkannt') : 'nicht gefunden'} · Bild ${video.videoWidth}×${video.videoHeight}, Zoom ${zoom.z.toFixed(1)}`;
+  window.DS.searchInfo = () => ({ fails: searchFails, lastMs: detector.searchMs || null, busy: searchBusy, verify: verifyOn, vt: verifyTries, lost: !!detector.lost, lostFor: detector.lost && lostSince ? Date.now() - lostSince : 0, next: Math.max(0, nextSearchAt - Date.now()), z: +zoom.z.toFixed(2) });
 
   // ---------- Belichtung erst fixieren, wenn die Scheibe gefunden ist ----------
   let camLocked = false, lockTimer = null;
@@ -2247,7 +2270,7 @@
     return { x0, x1, y0, y1 };
   }
   function maybeAutoZoom(force) {
-    if (!stream || !detector.Hinv || detector.lost || calib || settings.autoZoom === false) return;
+    if (!stream || !detector.Hinv || detector.lost || calib || settings.autoZoom2 !== true) return;
     if (!force && (Date.now() - zoomCheckAt < 5000 || mode === 'test')) return; // beim Einrichten zoomt man selbst
     if (detector.turnDarts || detector.awaitClear || detector.phase === 'pull') return;
     zoomCheckAt = Date.now();

@@ -40,6 +40,19 @@ Dazu Statistik (Heatmap, Felder, Average, Doppelquote …), Konten per Google od
 | `firestore.rules` | Sicherheitsregeln für die Datenbank (in Firebase einfügen) |
 | `test/` | `npm test`: Regeln, Erkennung, Pfeile ziehen, Online, Turniere, Kopplung, 2 Kameras, Anmeldung, Lernpfad, Sprachbefehle |
 
+## Neu in Version 2.9.9 – Aufgabe-Siege zählen nicht mehr als Finish
+
+- Gab der Gegner online auf, während man selbst am Zug war, wurden die Restpunkte als „Höchstes Finish“ gezählt (in der Rangliste auf 170 begrenzt) und im Spielprotokoll als letzte Aufnahme (oft als 180er). Jetzt zählt nur ein echtes Finish (Rest genau auf 0). Solche Spiele stehen im Protokoll als „Sieg (Aufgabe)“.
+- Bestehende falsche Werte (Höchstes Finish über 170) werden beim Laden der Statistik automatisch bereinigt und in die Rangliste übertragen.
+
+## Neu in Version 2.9.8 – Kamera hinstellen, Scheibe wird von selbst erkannt
+
+- **Nach dem Hinstellen wird frisch gesucht**: Wurde das Handy bewegt (Bild oder Lagesensor), sucht DartScan die Scheibe neu, sobald es 1 s ruhig steht, und vergleicht mit dem Raster. Ein verschobenes Raster bleibt nicht mehr stehen. Ergebnisse, die während einer Bewegung gefunden werden, werden verworfen.
+- **Alte Kalibrierung bleibt nicht falsch stehen**: Die Prüfung beim Kamerastart gibt nicht mehr nach ein paar Versuchen auf, und alle 20 s (wenn keine Pfeile stecken) wird im Hintergrund kontrolliert.
+- **Kamerastart immer mit dem ganzen Bild**, Auto-Zoom standardmäßig aus (in den Einstellungen einschaltbar), Hardware-Zoom wird nicht mehr benutzt (am iPhone wechselt sonst teils die Linse und das Bild springt). Zoomen geht weiter mit + / − oder „Auf Scheibe“.
+- **Suchergebnisse gehen nicht mehr verloren**, wenn sich währenddessen Bildgröße oder Ausschnitt ändern (wird umgerechnet). Fehler im Hintergrund-Rechner: automatisch normale Suche.
+- **Meldungen** enthalten jetzt Such-Infos (Versuche, Qualität, Dauer, Fehler, Bildgröße, Zoom).
+
 ## Neu in Version 2.9.7 – Kamerabild bleibt stehen
 
 - **Kamera-Wächter**: Manche Handys liefern plötzlich keine neuen Kamerabilder mehr (iPhone z. B. nach Spracheingabe, Anruf, Kontrollzentrum, App-Wechsel oder im TikTok-/Instagram-Browser). Das Bild blieb stehen, DartScan zeigte „Bereit – wirf!“ und sah keinen Pfeil. Jetzt erkennt DartScan das nach etwa 3 s (Bild Pixel für Pixel gleich und keine neuen Bilder vom Browser) und startet die Kamera selbst neu – Kalibrierung, Zoom und Spielstand bleiben. Der Spieler bekommt einen Hinweis, Pfeile aus dieser Zeit über „Eingeben“ einzutragen. Ein angehaltenes Video läuft sofort weiter; eine unterbrochene Kamera (Anruf, andere App) wird nach 4 s neu geöffnet. Höchstens 3 Neustarts in 2 Minuten, danach ein Tipp (Spracheingabe aus, im normalen Browser öffnen).

@@ -290,6 +290,7 @@
   // ---------- Scheibensuche im Hintergrund (Web Worker) ----------
   // Ein Suchlauf kann auf schwachen Handys Sekunden dauern. Im Worker blockiert er die Seite nicht.
   let fw = null, fwFailed = false;
+  let fwErrors = 0;
   function finderWorker() {
     if (fwFailed || typeof Worker === 'undefined' || typeof document === 'undefined') return null;
     if (fw) return fw;
@@ -1076,13 +1077,22 @@
     autoCalibrateAsync() {
       this.freshFrame();
       if (!this.rgba || !this.w) return Promise.resolve(null);
-      const w = this.w, h = this.h, v = this.view, key = [w, h, v.x, v.y, v.w, v.h, this.hz].join();
+      const w = this.w, h = this.h, v = Object.assign({}, this.view), hz = this.hz;
+      this.searchN = (this.searchN || 0) + 1;
       const finish = (r, ms) => {
         if (ms != null) this.searchMs = ms;
         if (!r || r.quality < MIN_QUALITY) return null;
+        if (this.hz !== hz) return null; // Kamera-Zoom geändert: Bild passt nicht mehr
+        // Punkte sind auf den Ausschnitt bezogen (0…1) – die Bildgröße darf sich ändern; wurde inzwischen
+        // gezoomt oder verschoben, auf den neuen Ausschnitt umrechnen statt das Ergebnis wegzuwerfen
         const v2 = this.view;
-        if ([this.w, this.h, v2.x, v2.y, v2.w, v2.h, this.hz].join() !== key) return null;
-        return { pts: r.pts.map(([x, y]) => [(x + 0.5) / w, (y + 0.5) / h]), quality: r.quality, mode: r.mode || 0 };
+        const pts = r.pts.map(([x, y]) => {
+          const fx = v.x + ((x + 0.5) / w) * v.w, fy = v.y + ((y + 0.5) / h) * v.h;
+          return [(fx - v2.x) / v2.w, (fy - v2.y) / v2.h];
+        });
+        if (pts.some(([a, b]) => a < -0.2 || a > 1.2 || b < -0.2 || b > 1.2)) return null;
+        this.searchOk = (this.searchOk || 0) + 1; this.searchLastQ = r.quality;
+        return { pts, quality: r.quality, mode: r.mode || 0 };
       };
       const W = finderWorker();
       if (!W) {
@@ -1090,7 +1100,17 @@
         return Promise.resolve(finish(F.findBoard(this.rgba, w, h), Date.now() - t0));
       }
       const buf = new Uint8ClampedArray(this.rgba).buffer; // Kopie – das Bild hier wird weiter benutzt
-      return W.run(buf, w, h).then(({ r, ms }) => finish(r, ms), () => null);
+      const t0 = Date.now();
+      let timer;
+      const timeout = new Promise((_, rej) => { timer = setTimeout(() => rej(new Error('Zeitüberschreitung')), 20000); });
+      return Promise.race([W.run(buf, w, h), timeout]).then(({ r, ms }) => { clearTimeout(timer); fwErrors = 0; return finish(r, ms); }, (e) => {
+        clearTimeout(timer);
+        this.searchErr = String((e && e.message) || e).slice(0, 80);
+        // zweimal hintereinander Fehler im Hintergrund-Rechner: ab jetzt direkt rechnen (etwas weniger flüssig, aber sicher)
+        if (++fwErrors >= 2) { fwFailed = true; fw = null; }
+        if (!this.rgba || this.w !== w) return null;
+        return finish(F.findBoard(this.rgba, w, h), Date.now() - t0);
+      });
     }
 
     // BoardFinder rechnet mit Pixelmitten auf ganzen Zahlen (Pixel x = Koordinate x), normiert gilt die Mitte von
@@ -1151,6 +1171,7 @@
       const moved = Math.max(...r.pts.map((p, i) => Math.hypot(p[0] - old[i][0], p[1] - old[i][1])));
       const wasLost = this.lost;
       this.lost = false;
+      if (wasLost) this.status('Bereit'); // alte Meldung „nicht gefunden“ nicht stehen lassen
       if (moved > 0.8 && r.quality > r.startScore + 0.01) {
         // Kamera hat sich bewegt: neue Lage zusätzlich über die Ringkanten fein anpassen (nur dann – kostet etwas Zeit)
         const e = F.edgeRefine(maps, r.pts);
