@@ -662,6 +662,7 @@
     startDevice('cam2');
     await DS.camOn();
     DS.detector.phase = 'idle';
+    if (DS.openWizard && !(DS.calibReady && DS.calibReady())) DS.openWizard({ device: true });
   }
   let c2key = null;
   net.on('cam2ctl', (m) => {
@@ -715,7 +716,7 @@
   setInterval(() => {
     if (role !== 'cam2') return;
     const det = DS.detector;
-    const ready = !!(det.H && !det.lost && DS.isStreaming());
+    const ready = DS.calibReady ? DS.calibReady() : !!(det.H && !det.lost && DS.isStreaming());
     net.send({ t: 'cam2state', ready, q: ready ? (det.qualityInfo() || {}).mmPerPx : null });
   }, 2500);
   $('#c2-stop').onclick = () => {
@@ -760,6 +761,7 @@
     await DS.camOn(); // Kamera erst JETZT einschalten
     DS.detector.phase = 'idle';
     cam2Status(phoneText());
+    if (DS.openWizard && !(DS.calibReady && DS.calibReady())) DS.openWizard({ device: true });
   }
   const phoneText = () => role === 'cam' ? 'Verbunden ✓ – gespielt wird am Laptop/Fernseher, dieses Handy zählt die Pfeile' : 'Verbunden ✓ – dieses Handy hilft beim Erkennen (von der anderen Seite)';
   function phoneLost(msg) {
@@ -791,6 +793,7 @@
     startDevice('cam');
     await DS.camOn();
     DS.detector.phase = 'idle';
+    if (DS.openWizard && !(DS.calibReady && DS.calibReady())) DS.openWizard({ device: true });
   }
   let rkey = null, rframes = false, rframeAt = 0;
   net.on('camctl', (m) => {
@@ -826,8 +829,8 @@
   setInterval(() => {
     if (role !== 'cam') return;
     const det = DS.detector;
-    const ready = !!(det.H && !det.lost && DS.isStreaming());
-    const text = !DS.isStreaming() ? 'Kamera am Handy ist aus' : !det.H ? 'sucht die Scheibe …' : det.lost ? 'Scheibe nicht sichtbar' : det.phase === 'throw' ? 'bereit – wirf!' : det.phase === 'pull' ? 'Pfeile ziehen' : 'bereit ✓';
+    const ready = DS.calibReady ? DS.calibReady() : !!(det.H && !det.lost && DS.isStreaming());
+    const text = !DS.isStreaming() ? 'Kamera am Handy ist aus' : !ready && !det.lost ? 'Kamera wird am Handy eingerichtet …' : det.lost ? 'Handy bewegt – richtet sich neu ein' : det.phase === 'throw' ? 'bereit – wirf!' : det.phase === 'pull' ? 'Pfeile ziehen' : 'bereit ✓';
     net.send({ t: 'camstate', ready, text, q: ready ? (det.qualityInfo() || {}).mmPerPx : null });
   }, 1500);
   // Livebild für den Laptop (und über den Laptop für Online-Gegner): ca. 2 Bilder pro Sekunde, nur wenn gewünscht

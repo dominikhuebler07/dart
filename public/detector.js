@@ -309,11 +309,11 @@
       worker.onerror = (e) => { if (e && e.preventDefault) e.preventDefault(); fwFailed = true; fw = null; failAll(); try { worker.terminate(); } catch (_) {} };
       fw = {
         busy: () => pending.size > 0,
-        run(buf, w, h) {
+        run(buf, w, h, opts) {
           return new Promise((res, rej) => {
             const id = ++seq;
             pending.set(id, { res, rej });
-            try { worker.postMessage({ id, buf, w, h }, [buf]); } catch (x) { pending.delete(id); rej(x); }
+            try { worker.postMessage({ id, buf, w, h, opts: opts || null }, [buf]); } catch (x) { pending.delete(id); rej(x); }
           });
         },
       };
@@ -374,6 +374,7 @@
       }
       if (this.w && this.H) this.buildMask();
       if (this.w && this.H && !keepRefs) this.checkFieldRef();
+      if (!keepRefs) { this.st0 = null; this.badN = 0; this.lost = false; }
     }
 
     // ---------- Pfeilrichtung (Spitze -> Flight) aus echten Würfen lernen ----------
@@ -687,16 +688,25 @@
     motionSmall() {
       const { w, h, mask, sm, prevSm } = this, T = this.threshold;
       const w2 = w >> 1, h2 = h >> 1;
-      let c = 0;
       // Verteilung der Änderungen auf ein 5×5-Raster: Wackelt die Kamera, ändert sich das Bild überall
       // (an allen Kanten der Scheibe) – ein Arm oder Pfeil ändert nur einen Teil.
+      // Helligkeit, die sich in einem ganzen Feld gleichmäßig ändert (Belichtungsautomatik, flackerndes Licht,
+      // Wolke vor dem Fenster), ist KEINE Bewegung: Pro Feld wird die Helligkeitsänderung (Faktor) herausgerechnet.
       const G = 5, tot = new Int32Array(G * G), chg = new Int32Array(G * G);
+      const sA = new Float64Array(G * G), sB = new Float64Array(G * G);
+      const cellOf = (x, y) => Math.min(G - 1, ((y * G) / h2) | 0) * G + Math.min(G - 1, ((x * G) / w2) | 0);
       for (let y = 0; y < h2; y++) for (let x = 0; x < w2; x++) {
         if (mask[(2 * y) * w + 2 * x] !== 1) continue;
-        const i = y * w2 + x;
-        const g = Math.min(G - 1, ((y * G) / h2) | 0) * G + Math.min(G - 1, ((x * G) / w2) | 0);
-        tot[g]++;
-        const dd = sm[i] - prevSm[i];
+        const i = y * w2 + x, g = cellOf(x, y);
+        tot[g]++; sA[g] += sm[i]; sB[g] += prevSm[i];
+      }
+      const gain = new Float32Array(G * G);
+      for (let g = 0; g < G * G; g++) gain[g] = tot[g] ? Math.max(0.5, Math.min(2, (sA[g] + 20 * tot[g]) / (sB[g] + 20 * tot[g]))) : 1;
+      let c = 0;
+      for (let y = 0; y < h2; y++) for (let x = 0; x < w2; x++) {
+        if (mask[(2 * y) * w + 2 * x] !== 1) continue;
+        const i = y * w2 + x, g = cellOf(x, y);
+        const dd = sm[i] + 20 - (prevSm[i] + 20) * gain[g];
         if (dd > T || dd < -T) { c++; chg[g]++; }
       }
       let cells = 0, moved = 0;
@@ -1065,52 +1075,72 @@
     }
 
     // ---------- Scheibe finden / nachführen ----------
-    autoCalibrate() {
+    // opts.hint: [u, v] (0..1 im aktuellen Ausschnitt) – hier wurde auf die Mitte der Scheibe getippt
+    // opts.prior: 4 Kalibrierpunkte (0..1) der letzten Kalibrierung – werden zuerst geprüft (schnell)
+    // opts.any: auch unsichere Ergebnisse liefern (z. B. als Startpunkt fürs Anpassen von Hand)
+    finderOpts(opts = {}) {
+      const o = {};
+      if (opts.hint) o.hint = [opts.hint[0] * this.w - 0.5, opts.hint[1] * this.h - 0.5];
+      if (opts.prior) o.prior = this.toFinder(opts.prior);
+      if (opts.mode != null) o.mode = opts.mode;
+      return o;
+    }
+    finderResult(r, opts = {}) {
+      if (!r || !r.pts) return null;
+      if (!r.sure && !opts.any) return null;
+      return { pts: this.fromFinder(r.pts), quality: r.quality, st: r.st, sure: !!r.sure, mode: r.mode || 0, how: r.how };
+    }
+    autoCalibrate(opts = {}) {
       this.freshFrame();
       if (!this.rgba || !this.w) return null;
-      const r = F.findBoard(this.rgba, this.w, this.h);
-      if (!r || r.quality < MIN_QUALITY) return null;
-      return { pts: this.fromFinder(r.pts), quality: r.quality, mode: r.mode || 0 };
+      return this.finderResult(F.findBoard(this.rgba, this.w, this.h, this.finderOpts(opts)), opts);
     }
-    // Wie autoCalibrate, aber im Hintergrund (Worker). Ändert sich währenddessen Ausschnitt oder Bildgröße,
-    // ist das Ergebnis veraltet und wird verworfen (null).
-    autoCalibrateAsync() {
+    // Wie autoCalibrate, aber im Hintergrund (Worker). Ändert sich währenddessen der Ausschnitt, werden die Punkte
+    // umgerechnet; ändert sich der Kamera-Zoom, ist das Ergebnis veraltet (null).
+    autoCalibrateAsync(opts = {}) {
       this.freshFrame();
       if (!this.rgba || !this.w) return Promise.resolve(null);
       const w = this.w, h = this.h, v = Object.assign({}, this.view), hz = this.hz;
+      const fo = this.finderOpts(opts);
       this.searchN = (this.searchN || 0) + 1;
       const finish = (r, ms) => {
         if (ms != null) this.searchMs = ms;
-        if (!r || r.quality < MIN_QUALITY) return null;
+        if (!r || !r.pts || (!r.sure && !opts.any)) return null;
         if (this.hz !== hz) return null; // Kamera-Zoom geändert: Bild passt nicht mehr
-        // Punkte sind auf den Ausschnitt bezogen (0…1) – die Bildgröße darf sich ändern; wurde inzwischen
-        // gezoomt oder verschoben, auf den neuen Ausschnitt umrechnen statt das Ergebnis wegzuwerfen
         const v2 = this.view;
         const pts = r.pts.map(([x, y]) => {
           const fx = v.x + ((x + 0.5) / w) * v.w, fy = v.y + ((y + 0.5) / h) * v.h;
           return [(fx - v2.x) / v2.w, (fy - v2.y) / v2.h];
         });
         if (pts.some(([a, b]) => a < -0.2 || a > 1.2 || b < -0.2 || b > 1.2)) return null;
-        this.searchOk = (this.searchOk || 0) + 1; this.searchLastQ = r.quality;
-        return { pts, quality: r.quality, mode: r.mode || 0 };
+        if (r.sure) { this.searchOk = (this.searchOk || 0) + 1; this.searchLastQ = r.quality; this.searchLastSt = r.st; }
+        return { pts, quality: r.quality, st: r.st, sure: !!r.sure, mode: r.mode || 0, how: r.how };
       };
       const W = finderWorker();
       if (!W) {
         const t0 = Date.now();
-        return Promise.resolve(finish(F.findBoard(this.rgba, w, h), Date.now() - t0));
+        return Promise.resolve(finish(F.findBoard(this.rgba, w, h, fo), Date.now() - t0));
       }
       const buf = new Uint8ClampedArray(this.rgba).buffer; // Kopie – das Bild hier wird weiter benutzt
       const t0 = Date.now();
       let timer;
-      const timeout = new Promise((_, rej) => { timer = setTimeout(() => rej(new Error('Zeitüberschreitung')), 20000); });
-      return Promise.race([W.run(buf, w, h), timeout]).then(({ r, ms }) => { clearTimeout(timer); fwErrors = 0; return finish(r, ms); }, (e) => {
+      const timeout = new Promise((_, rej) => { timer = setTimeout(() => rej(new Error('Zeitüberschreitung')), 15000); });
+      return Promise.race([W.run(buf, w, h, fo), timeout]).then(({ r, ms }) => { clearTimeout(timer); fwErrors = 0; return finish(r, ms); }, (e) => {
         clearTimeout(timer);
         this.searchErr = String((e && e.message) || e).slice(0, 80);
-        // zweimal hintereinander Fehler im Hintergrund-Rechner: ab jetzt direkt rechnen (etwas weniger flüssig, aber sicher)
         if (++fwErrors >= 2) { fwFailed = true; fw = null; }
         if (!this.rgba || this.w !== w) return null;
-        return finish(F.findBoard(this.rgba, w, h), Date.now() - t0);
+        return finish(F.findBoard(this.rgba, w, h, fo), Date.now() - t0);
       });
+    }
+    // Wie gut passt das Schwarz/Creme-Muster der Scheibe zur Kalibrierung? (0 = gar nicht … ~0,6 = sehr gut)
+    // Unabhängig von Farben und Licht – damit wird erkannt, ob das Handy bewegt wurde.
+    patternScore(ptsNorm) {
+      if (!this.w || !(ptsNorm || this.calib)) return 0;
+      this.ensureGray();
+      if (!this.cur) return 0;
+      const Hpx = solveH(CAL_DST, this.toFinder(ptsNorm || this.calib));
+      return Hpx ? F.structScore(this.cur, this.w, this.h, Hpx) : 0;
     }
 
     // BoardFinder rechnet mit Pixelmitten auf ganzen Zahlen (Pixel x = Koordinate x), normiert gilt die Mitte von
@@ -1154,7 +1184,10 @@
       return { pts: r.pts.map(([x, y]) => [x / w, y / h]), how: r.how };
     }
 
-    // Prüft die Lage der Scheibe und passt die Kalibrierung an, wenn die Kamera verrutscht ist
+    // Prüft die Lage der Scheibe und passt die Kalibrierung an, wenn die Kamera etwas verrutscht ist.
+    // Nur wenn die neue Lage klar besser passt (Farben UND Schwarz/Creme-Muster). Passt nichts gut (blasse Farben,
+    // jemand steht davor, Licht geändert), bleibt die Kalibrierung, wie sie ist – es wird weiter gezählt.
+    // (Bis 2.9: unter einer Farbpassung von 0,12 galt die Scheibe als „verloren“ und es wurde gar nichts mehr gezählt.)
     // fresh: Scheibe war ruhig und ausgewertet -> danach Referenz frisch übernehmen
     realign(search, fresh) {
       if (!this.rgba || !this.calib || !this.w) return null;
@@ -1163,40 +1196,60 @@
       const old = this.toFinder(this.calib);
       const maps = F.colorMaps(this.rgba, w, h, this.colorMode || 0);
       const r = F.refine(maps, old, { search });
-      this.quality = r.quality;
-      if (r.quality < MIN_QUALITY) {
-        if (!this.lost) { this.lost = true; this.status('Scheibe nicht gefunden – Kamera prüfen'); this.cb.onLost && this.cb.onLost(); }
-        return { lost: true };
-      }
+      this.quality = Math.max(r.quality, r.startScore);
       const moved = Math.max(...r.pts.map((p, i) => Math.hypot(p[0] - old[i][0], p[1] - old[i][1])));
-      const wasLost = this.lost;
-      this.lost = false;
-      if (wasLost) this.status('Bereit'); // alte Meldung „nicht gefunden“ nicht stehen lassen
-      if (moved > 0.8 && r.quality > r.startScore + 0.01) {
-        // Kamera hat sich bewegt: neue Lage zusätzlich über die Ringkanten fein anpassen (nur dann – kostet etwas Zeit)
-        const e = F.edgeRefine(maps, r.pts);
-        if (e) r.pts = e.pts;
-        // Referenzbilder immer mitnehmen (auch nach "Scheibe verloren", z. B. wenn jemand beim Ziehen davorsteht):
-        // Das Bild der LEEREN Scheibe darf nicht durch ein Bild mit noch steckenden Pfeilen ersetzt werden.
-        this.setCalibration(this.fromFinder(r.pts), true);
-        if (wasLost || !this.ref) { this.ref = this.snapRef(); if (!this.emptyRef || !this.dartsIn()) this.emptyRef = this.ref; }
-        // Hat sich auf der Scheibe nichts geändert, Referenz gleich frisch übernehmen (exakter als umgerechnet)
-        else if (fresh || this.diff(this.cur, this.ref, false).count < this.minPx()) {
-          const same = this.emptyRef === this.ref;
-          this.ref = this.snapRef();
-          if (same) this.emptyRef = this.ref;
-          this.exclude = null;
-        }
-        this.prevSm = this.sm ? this.sm.slice() : null;
-        this.cb.onRealign && this.cb.onRealign({ moved, quality: r.quality, calib: this.calib });
-        return { moved };
+      if (!(moved > 0.8 && r.quality > r.startScore + 0.01 && r.quality >= 0.04)) return { moved: 0 };
+      const stOld = F.structScore(this.cur, w, h, solveH(CAL_DST, old)), stNew = F.structScore(this.cur, w, h, solveH(CAL_DST, r.pts));
+      if (!(stNew >= stOld - 0.02 && (stNew >= 0.2 || r.quality >= MIN_QUALITY))) return { moved: 0 };
+      // Kamera hat sich bewegt: neue Lage zusätzlich über die Ringkanten fein anpassen (nur dann – kostet etwas Zeit)
+      const e = F.edgeRefine(maps, r.pts);
+      if (e) r.pts = e.pts;
+      // Referenzbilder immer mitnehmen: Das Bild der LEEREN Scheibe darf nicht durch ein Bild mit noch steckenden
+      // Pfeilen ersetzt werden.
+      this.setCalibration(this.fromFinder(r.pts), true);
+      if (!this.ref) { this.ref = this.snapRef(); if (!this.emptyRef || !this.dartsIn()) this.emptyRef = this.ref; }
+      // Hat sich auf der Scheibe nichts geändert, Referenz gleich frisch übernehmen (exakter als umgerechnet)
+      else if (fresh || this.diff(this.cur, this.ref, false).count < this.minPx()) {
+        const same = this.emptyRef === this.ref;
+        this.ref = this.snapRef();
+        if (same) this.emptyRef = this.ref;
+        this.exclude = null;
       }
-      if (wasLost) {
+      this.prevSm = this.sm ? this.sm.slice() : null;
+      this.cb.onRealign && this.cb.onRealign({ moved, quality: r.quality, calib: this.calib });
+      return { moved };
+    }
+
+    // Steht das Handy noch so wie bei der Kalibrierung? Prüft das Schwarz/Creme-Muster (unabhängig von Farben/Licht).
+    // Passt es zweimal hintereinander deutlich schlechter als direkt nach dem Kalibrieren, gilt die Kalibrierung als
+    // ungültig (Handy bewegt oder Scheibe lange verdeckt): dann wird nicht gezählt, bis sie wieder passt bzw. neu
+    // eingerichtet wurde. Liefert der Muster-Wert schon beim Kalibrieren nichts (ungewöhnliche Scheibe), nie.
+    placementCheck() {
+      if (!this.H || !this.w || !this.rgba) return;
+      const st = this.patternScore();
+      this.lastSt = st;
+      if (this.st0 == null) { if (!this.lost) this.st0 = st; return; }
+      if (!this.lost && !this.dartsIn()) this.st0 = Math.max(this.st0 * 0.995, st); // folgt langsam besserem Licht
+      if (this.st0 < 0.15) { this.badN = 0; return; }
+      const bad = st < Math.max(0.1, 0.45 * this.st0);
+      if (!this.lost) {
+        if (bad && this.phase !== 'pull') {
+          // mindestens 2 Prüfungen über 3 s – wer nur kurz vor der Scheibe vorbeigeht, löst nichts aus
+          if (!this.badN) this.badSince = Date.now();
+          if (++this.badN >= 2 && Date.now() - this.badSince >= 3000) {
+            this.lost = true; this.lostAt = Date.now();
+            this.status('Handy bewegt? Die Scheibe passt nicht mehr zum Raster');
+            this.cb.onLost && this.cb.onLost();
+          }
+        } else this.badN = 0;
+      } else if (st >= 0.7 * this.st0) {
+        // passt wieder (z. B. stand nur jemand davor): weiter zählen
+        this.lost = false; this.badN = 0;
         this.ref = this.snapRef();
         if (!this.emptyRef || !this.dartsIn()) this.emptyRef = this.ref;
-        this.cb.onRealign && this.cb.onRealign({ moved: 0, quality: r.quality, calib: this.calib });
+        this.status('Bereit');
+        this.cb.onFound && this.cb.onFound();
       }
-      return { moved: 0 };
     }
 
     minPx() { return Math.max(20, this.boardPx * 0.0005); }
@@ -1304,7 +1357,7 @@
       const phase8 = this.stable % P;
       const trackEvery = this.phase === 'idle' ? this.trackEvery * 2 : this.trackEvery;
       const needFull = !this.evaluated || phase8 >= P - 3 || phase8 === 0 || this.stable < 4 ||
-        (this.lost && this.stable % 10 === 0) || (this.autoTrack && this.stable % trackEvery === 0);
+        (this.lost && this.stable % 10 === 0) || this.stable % 12 === 6 || (this.autoTrack && this.stable % trackEvery === 0);
       if (light && needFull) this.grab(); // jetzt ist es ruhig: das große Bild holen
       if (!needFull) { this.perf(t0); return; }
       if (!this.evaluated || phase8 >= P - 3 || phase8 === 0) {
@@ -1314,7 +1367,8 @@
       }
       if (this.stable < 4) { this.perf(t0); return; }
       if (!this.evaluated) { this.evaluated = true; this.useAverage(); this.evaluate(); this.perf(t0); return; }
-      if (this.lost && this.stable % 10 === 0) { this.realign(60); return; }
+      if (this.lost && this.stable % 10 === 0) { if (this.autoTrack) this.realign(60); this.placementCheck(); return; }
+      if (this.stable % 12 === 6) { this.placementCheck(); if (this.lost) return; }
       if (this.autoTrack && this.stable % trackEvery === 0) { this.realign(12, true); return; }
       // zur Sicherheit regelmäßig nachsehen, falls ein Pfeil ohne erkannte Bewegung dazugekommen ist
       if (phase8 === 0) { this.useAverage(); this.evaluate(); }
@@ -1825,15 +1879,16 @@
       for (const [cx, cy] of [[0, 0], [this.w, 0], [0, this.h], [this.w, this.h], [this.w / 2, this.h / 2]]) sh = Math.max(sh, Math.hypot(...this.motionAt(d.C.P, cx, cy)));
       if (this.autoTrack && sh > 0.2 && sh < 2.5 && !this.lost) this.shiftCalibration(d.C.P);
       // Großer Unterschied oder typisches Verrutsch-Muster? Lage über die Farbringe neu bestimmen
-      if (this.autoTrack && (d.count > maxPx || this.lost || sh >= 2.5 || (d.count > 4 * minPx && this.slipLikely(d)))) {
+      if (this.autoTrack && (d.count > maxPx || sh >= 2.5 || (d.count > 4 * minPx && this.slipLikely(d)))) {
         const r = this.realign(40);
-        if (!r || r.lost) return;
-        if (r.moved) {
+        if (r && r.moved) {
           d = this.diff(this.cur, this.ref, true);
           this.status('Kamera verrutscht – nachgeführt');
         }
+        // große Änderung ohne neue Lage (jemand davor, Licht, Handy stark bewegt): gleich die Lage prüfen
+        else if (d.count > maxPx) this.placementCheck();
       }
-      if (this.lost) return;
+      if (this.lost) return; // Handy bewegt: mit dem alten Raster würde falsch gezählt
 
       if (this.phase === 'pull') {
         const c = this.clearedCheck();

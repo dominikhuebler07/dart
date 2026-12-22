@@ -583,7 +583,12 @@ function createRooms(opts = {}) {
 
   // ================= Kamerabild (Fair Play) =================
   const MAX_FRAME = 120e3; // Zeichen (Data-URL), ~90 KB Bild
+  // Immer nur EIN Bild unterwegs (in beide Richtungen): Der Sender bekommt für jedes Bild eine Bestätigung („fack“)
+  // und schickt erst dann das nächste; ein Empfänger bekommt das nächste Bild erst, wenn er das letzte bestätigt hat
+  // („frecv“). So passt sich die Bildrate von selbst an die Leitung an, und Würfe/Spielzüge stauen sich nie hinter
+  // Bildern (vorher füllten Bilder bei schwachem Upload den Netzwerkpuffer -> Würfe kamen Sekunden zu spät an).
   function frame(ws, m) {
+    send(ws, { t: 'fack' });
     const img = String(m.img || '');
     if (!img.startsWith('data:image/jpeg;base64,') || img.length > MAX_FRAME) return;
     const t = now();
@@ -604,7 +609,12 @@ function createRooms(opts = {}) {
     const msg = { t: 'frame', from: id, img, dart: f.dart };
     // Kommt ein Gegner mit dem Empfangen nicht nach (schwaches Internet), Bilder auslassen – sonst stauen sich
     // Spielzüge hinter großen Bildern und alles kommt verzögert an
-    for (const [pid, s] of room.sockets) if (pid !== id && !(s.bufferedAmount > 400e3)) send(s, msg);
+    for (const [pid, s] of room.sockets) {
+      if (pid === id || s.bufferedAmount > 64e3) continue;
+      if (s.frameOutAt && t - s.frameOutAt < 5000) continue; // letztes Bild noch nicht angekommen
+      s.frameOutAt = t;
+      send(s, msg);
+    }
     if (!wasCam) broadcast(room); // „Kamera an“ bei den anderen anzeigen
   }
 
@@ -702,6 +712,9 @@ function createRooms(opts = {}) {
 
       case 'frame':
         return frame(ws, m);
+      case 'frecv': // Bild des Gegners ist angekommen -> das nächste darf raus
+        ws.frameOutAt = 0;
+        return;
     }
 
     if (!room) return err('Nicht verbunden.');

@@ -24,17 +24,19 @@
         <li><b>Gegen Bot</b>: sofort ein Spiel gegen den Computer – 5 Stärken von Anfänger (Ø ca. 30) bis Weltklasse (Ø ca. 98).</li>
         <li><b>Lernpfad</b>: Training vom Anfänger zum Profi.</li>
         <li><b>Turniere</b>: K.-o.-Turniere mit Spielern aus aller Welt.</li>
-        <li><b>Kamera</b>: Kamera einrichten, kalibrieren und Treffer testen.</li>
+        <li><b>Kamera</b>: Kamera einrichten und Treffer testen.</li>
         <li><b>Geräte koppeln</b>: am Laptop oder Fernseher spielen, ein oder zwei Handys sind die Kamera.</li>
       </ul>`],
     ['Home-Taste (oben in der Mitte)', `
       <p>Die <b>Home-Taste</b> bringt dich von überall zur Startseite. Ein lokales Spiel und eine laufende Lektion werden dabei <b>gespeichert</b> – auf der Startseite geht es mit <b>Weiterspielen</b> bzw. <b>Lektion fortsetzen</b> genau dort weiter. Nur ein laufendes Online-Spiel fragt vorher nach, weil Verlassen dort als Aufgabe zählt.</p>`],
     ['Kamera einrichten', `
       <ul>
-        <li>Handy mit etwas Abstand vor oder schräg neben die Scheibe stellen, die ganze Scheibe muss im Bild sein. Gutes, gleichmäßiges Licht hilft am meisten.</li>
-        <li><b>Kamera starten</b>: DartScan sucht die Scheibe selbst und legt das Raster darüber. Passt es nicht, <b>Scheibe neu suchen</b> oder unter <b>Kamera</b> → <b>Kalibrieren</b> die vier Punkte antippen.</li>
-        <li>Der Punkt neben dem Kamerabild zeigt den Zustand: grün = bereit zum Werfen, gelb = wartet (z. B. Pfeile ziehen), rot = Scheibe verloren.</li>
-        <li>Verrutscht das Handy etwas, wird das Raster automatisch nachgeführt.</li>
+        <li>Vor dem ersten Spiel öffnet sich <b>„Kamera einrichten“</b> – ohne fertige Einrichtung geht es nicht ins Spiel (lokal kannst du auch „Ohne Kamera spielen“ und die Punkte eintippen).</li>
+        <li><b>1. Handy hinstellen</b>: 1–2 m vor die Scheibe, am besten etwas unterhalb, die ganze Scheibe im Bild, Licht an. DartScan findet die Scheibe von selbst – meist in unter einer Sekunde.</li>
+        <li><b>2. Raster prüfen</b>: Liegen die gelben Linien auf den Drähten und steht die 20 richtig? Dann <b>„✓ Passt“</b>. Falsche 20: im Bild auf die echte 20 tippen oder ↺ ↻.</li>
+        <li>Findet DartScan die Scheibe nicht: <b>„Scheibe selbst markieren“</b> → auf die Mitte tippen. Klappt auch das nicht, ziehst du das Raster an 4 Punkten selbst auf die Scheibe (mit Lupe, rastet an den Ringen ein).</li>
+        <li>Verrutscht das Handy etwas, wird das Raster automatisch nachgeführt. Wird es richtig bewegt, zählt DartScan so lange nicht, sucht die Scheibe von selbst neu – oder bietet <b>„Neu einrichten“</b> an.</li>
+        <li>Der Punkt neben dem Kamerabild zeigt den Zustand: grün = bereit zum Werfen, gelb = wartet (z. B. Pfeile ziehen), rot = Handy bewegt.</li>
         <li><b>Zoom</b>: Die Kamera zoomt auf Wunsch automatisch auf die Scheibe.</li>
       </ul>`],
     ['Im Spiel', `
@@ -212,7 +214,7 @@
     { el: '#go-learn', t: 'Lernpfad', x: 'Training vom Anfänger zum Profi: Übungen mit Ziel, Sternen und Prüfungen. Jede geschaffte Übung schaltet die nächste frei.' },
     { el: '#go-online', t: 'Online spielen', x: 'Gegen Zufallsgegner auf deinem Niveau oder gegen Freunde per Code. Während der Gegner wirft, siehst du sein Live-Bild.' },
     { el: '#go-tourn', t: 'Turniere', x: 'K.-o.-Turniere mit Spielern aus aller Welt – mit Turnierbaum.' },
-    { el: '#go-cam', t: 'Kamera einrichten', x: 'Hier richtest du die Kamera ein, kalibrierst die Scheibe und testest die Erkennung, bevor du spielst.' },
+    { el: '#go-cam', t: 'Kamera einrichten', x: 'Hier richtest du die Kamera ein und testest die Erkennung, bevor du spielst.' },
     { el: '#tabbar [data-tab="stats"]', t: 'Statistik', x: 'Deine Zahlen: Average, Doppelquote, 180er und wohin du triffst.', task: 'Tipp auf <b>Statistik</b>.', done: () => onScreen('stats') },
     { el: '#stats-body', t: 'Deine Auswertung', x: 'Oben die wichtigsten Werte, darunter die Heatmap: je heller, desto öfter triffst du dort hin. Es zählen nur Würfe des Spielers, der als „Ich“ markiert ist.' },
     { el: '#tabbar [data-tab="club"]', t: 'Dartclub', x: 'Gründe mit deinen Freunden einen Club: Chat, eure Statistiken im Vergleich und wer wie viel spielt.', task: 'Tipp auf <b>Club</b>.', done: () => onScreen('club') },

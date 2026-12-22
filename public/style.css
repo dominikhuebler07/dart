@@ -446,7 +446,7 @@ dialog::backdrop { background: rgba(0, 0, 0, 0.7); }
 .toast {
   position: fixed; left: 50%; bottom: calc(var(--tabbar-h) + 14px + env(safe-area-inset-bottom)); transform: translate(-50%, 20px);
   background: var(--sisal); color: var(--bg); font-weight: 600; padding: 11px 18px; border-radius: 12px; opacity: 0;
-  transition: 0.25s; pointer-events: none; z-index: 50; max-width: calc(100vw - 32px); width: max-content;
+  transition: 0.25s; pointer-events: none; z-index: 68; max-width: calc(100vw - 32px); width: max-content;
 }
 body.in-game .toast { bottom: calc(20px + env(safe-area-inset-bottom)); }
 .toast.show { opacity: 1; transform: translate(-50%, 0); }
@@ -1030,3 +1030,34 @@ body.tv { font-size: 125%; }
 .club-reqnote b { color: var(--brass); }
 .req-dot { display: inline-block; min-width: 18px; padding: 0 5px; margin-left: 4px; border-radius: 9px; background: var(--red); color: #fff; font-size: .75em; line-height: 18px; text-align: center; }
 .ce-btns { display: flex; flex-direction: column; gap: 8px; margin-top: 4px; }
+
+/* ---------- Kamera einrichten: Assistent (ab 3.0) ---------- */
+.calwiz { position: fixed; inset: 0; z-index: 65; background: var(--bg); display: flex; flex-direction: column; overflow-y: auto; overscroll-behavior: contain; padding-top: env(safe-area-inset-top); padding-bottom: env(safe-area-inset-bottom); }
+body.wiz-on { overflow: hidden; }
+body.wiz-on .sstrip { display: none; }
+.cw-head { display: flex; align-items: center; justify-content: space-between; gap: 10px; padding: 10px 14px 8px; }
+.cw-steps { display: flex; gap: 6px; flex-wrap: wrap; }
+.cw-steps span { font-size: 0.8rem; font-weight: 700; padding: 4px 11px; border-radius: 999px; border: 1px solid var(--line); color: var(--dim); }
+.cw-steps span.on { background: var(--sisal); color: var(--bg); border-color: var(--sisal); }
+.cw-x { flex: none; background: var(--surface); border: 1px solid var(--line); color: var(--text); width: 40px; height: 40px; border-radius: 50%; font-size: 1.05rem; cursor: pointer; }
+.cw-cam { display: flex; justify-content: center; padding: 0 10px; }
+.cw-cam .cam-panel { width: 100%; align-items: center; gap: 0; }
+.cw-cam .cam-wrap { margin: 0 auto; max-width: 100%; min-height: 160px; }
+body.wiz-on .cw-cam .cam-status, body.wiz-on .cw-cam .zoom-row, body.wiz-on .cw-cam .cam-tools, body.wiz-on .cw-cam .cam-moved, body.wiz-on .cw-cam .cam-shake { display: none !important; }
+.cw-card { padding: 12px 16px 20px; display: flex; flex-direction: column; gap: 10px; max-width: 560px; width: 100%; margin: 0 auto; }
+.cw-card h3 { margin: 2px 0 0; font-family: var(--display); font-size: 1.7rem; letter-spacing: 0.02em; line-height: 1.1; }
+.cw-text { margin: 0; }
+.cw-status { display: flex; align-items: center; gap: 8px; color: var(--dim); font-weight: 600; }
+.cw-spin { flex: none; width: 16px; height: 16px; border-radius: 50%; border: 2px solid var(--line); border-top-color: var(--red); animation: cwspin 0.9s linear infinite; }
+@keyframes cwspin { to { transform: rotate(360deg); } }
+.cw-tips { margin: 0; padding: 10px 12px 10px 28px; font-size: 0.9rem; display: flex; flex-direction: column; gap: 4px; background: var(--surface); border: 1px solid var(--line); border-radius: 12px; }
+.cw-btns { display: flex; flex-direction: column; gap: 8px; }
+.cw-btns:empty { display: none; }
+.cw-row { display: grid; grid-template-columns: 56px 1fr 56px; gap: 8px; }
+.cw-row .btn { font-size: 1.1rem; }
+.cw-nocam { align-self: center; color: var(--dim); }
+.cw-note { margin: 0; text-align: center; }
+/* Handy im Spiel bewegt: Hinweis im Kamerabild */
+.cam-moved { position: absolute; left: 8px; right: 8px; bottom: 8px; z-index: 4; padding: 10px 12px; border-radius: 12px; background: rgba(19, 21, 24, 0.94); border: 1px solid var(--red); text-align: center; display: flex; flex-direction: column; gap: 6px; align-items: center; }
+.cam-moved small { color: var(--dim); }
+.btn.small { padding: 8px 14px; font-size: 0.9rem; }

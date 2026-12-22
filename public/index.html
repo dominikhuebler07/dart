@@ -306,7 +306,7 @@
       </div>
       <div id="c2-state" class="tl-status"></div>
       <div id="cam-slot-cam2"></div>
-      <p class="muted small hidden" id="c2-about-r">Stell dieses Handy so vor die Scheibe wie sonst auch und lass es eingeschaltet (Bildschirm bleibt an). <b>Gespielt wird am Laptop bzw. Fernseher</b> – dort siehst du Spielstand, Kamerabild und alle Funktionen. Das Handy erkennt die Pfeile und schickt sie dorthin. Die Scheibe wird automatisch gesucht – klappt das nicht, hier „Kamera neu starten“ tippen.</p>
+      <p class="muted small hidden" id="c2-about-r">Stell dieses Handy so vor die Scheibe wie sonst auch und lass es eingeschaltet (Bildschirm bleibt an). <b>Gespielt wird am Laptop bzw. Fernseher</b> – dort siehst du Spielstand, Kamerabild und alle Funktionen. Das Handy erkennt die Pfeile und schickt sie dorthin. Zum Start richtest du die Kamera kurz ein (Raster prüfen, „✓ Passt“). Wird das Handy bewegt: „Neu einrichten“.</p>
       <p class="muted small" id="c2-about">Stell dieses Handy auf die <b>andere Seite</b> der Scheibe als das Haupt-Handy (z. B. eins links, eins rechts unten). <b>Gezählt wird nur am Haupt-Handy.</b> Dieses Handy ist die Prüf-Kamera: Es filmt in voller Auflösung, und bei jedem Pfeil schaut es sich gezielt die Stelle an, die das Haupt-Handy gemeldet hat. Passt sein Blick dazu, werden beide Messungen zu einem genaueren Treffer verrechnet – passt er nicht, wird er ignoriert. So wird nie doppelt gezählt.</p>
       <button class="btn ghost wide" id="c2-stop">Beenden</button>
     </section>
@@ -388,22 +388,11 @@
         <p>Kamera ist aus</p>
         <button class="btn cta" id="b-cam-on">Kamera starten</button>
       </div>
-      <div id="cam-hint" class="cam-hint hidden"></div>
       <div id="cam-shake" class="cam-shake hidden"><span>📳 Kamera bewegt sich –<br />nicht bereit</span></div>
-      <div id="cam-help" class="cam-help hidden" role="status">
-        <b>Scheibe noch nicht gefunden</b>
-        <small>Licht an · ganze Scheibe ins Bild · Handy ruhig hinstellen</small>
-        <div class="cam-help-btns"><button type="button" class="btn small cta" id="ch-manual">📍 Scheibe selbst markieren</button><button type="button" class="btn small ghost" id="ch-tips">Tipps</button></div>
-        <ul id="ch-tiplist" class="cam-help-tips hidden">
-          <li>Die <b>ganze Scheibe</b> muss im Bild sein – lieber etwas weiter weg als zu nah.</li>
-          <li><b>Licht an:</b> Am besten eine Scheibenbeleuchtung, sonst Deckenlicht. Kein Gegenlicht vom Fenster.</li>
-          <li>Handy <b>1–2 m</b> entfernt, leicht von unten oder von der Seite, nicht zu flach.</li>
-          <li>Klappt die Suche nicht: <b>„Scheibe selbst markieren“</b> – du tippst 4 Punkte an, fertig.</li>
-        </ul>
-      </div>
-      <div id="cam-orient" class="cam-orient hidden" role="status">
-        <span>Scheibe erkannt ✓ Steht die <b>20</b> richtig? Sonst tippe im Bild auf die echte 20.</span>
-        <div class="cam-orient-btns"><button type="button" class="btn small" id="co-left" aria-label="Zahlen nach links drehen">↺</button><button type="button" class="btn small cta" id="co-ok">✓ Passt</button><button type="button" class="btn small" id="co-right" aria-label="Zahlen nach rechts drehen">↻</button></div>
+      <div id="cam-moved" class="cam-moved hidden" role="status">
+        <b>📱 Handy bewegt?</b>
+        <small>Das Raster passt nicht mehr zur Scheibe – bis es wieder passt, wird nicht gezählt.</small>
+        <button type="button" class="btn small cta" id="cm-fix">Neu einrichten</button>
       </div>
     </div>
     <div class="cam-status"><span class="dot" id="cam-dot"></span><span id="cam-status">Kamera aus</span><span id="cam-quality" class="quality hidden"></span></div>
@@ -416,7 +405,7 @@
       <span id="z-val" class="z-val">1,0×</span>
     </div>
     <div class="cam-tools" id="cam-tools">
-      <button class="btn" id="b-calib">Kalibrieren</button>
+      <button class="btn" id="b-calib">Neu einrichten</button>
       <button class="btn" id="b-debug">Debug</button>
       <button class="btn icon" id="b-settings" aria-label="Einstellungen">
         <svg viewBox="0 0 24 24" width="20" height="20" aria-hidden="true"><circle cx="12" cy="12" r="3"/><path d="M12 2v3M12 19v3M2 12h3M19 12h3M4.9 4.9l2.1 2.1M17 17l2.1 2.1M4.9 19.1L7 17M17 7l2.1-2.1"/></svg>
@@ -424,14 +413,27 @@
       <button class="btn" id="b-cam-off">Kamera aus</button>
       <button class="btn wide hidden" id="b-restart">Kamera neu starten</button>
     </div>
-    <div class="cam-tools hidden" id="calib-tools">
-      <button class="btn" id="c-auto">Neu suchen</button>
-      <button class="btn" id="c-manual">Manuell</button>
-      <button class="btn" id="c-cancel">Abbrechen</button>
-      <button class="btn cta" id="c-done" disabled>Fertig</button>
-    </div>
   </div>
   <video id="video" playsinline muted autoplay></video>
+
+  <!-- Kamera einrichten: Assistent (vor jedem Spiel, bis die Kamera eingerichtet ist) -->
+  <div id="calwiz" class="calwiz hidden" role="dialog" aria-modal="true" aria-labelledby="cw-title">
+    <div class="cw-head">
+      <div class="cw-steps" id="cw-steps"><span data-s="1">1 Hinstellen</span><span data-s="2">2 Prüfen</span></div>
+      <button type="button" class="cw-x" id="cw-close" aria-label="Schließen">✕</button>
+    </div>
+    <div id="cw-cam" class="cw-cam"></div>
+    <div class="cw-card">
+      <h3 id="cw-title">Kamera einrichten</h3>
+      <p id="cw-text" class="cw-text"></p>
+      <div id="cw-status" class="cw-status hidden"></div>
+      <ul id="cw-tips" class="cw-tips hidden"></ul>
+      <div id="cw-btns" class="cw-btns"></div>
+      <p id="cw-online" class="muted small cw-note hidden">Online spielst du nur mit eingerichteter Kamera – so bleibt es fair für alle.</p>
+      <button type="button" class="link cw-nocam hidden" id="cw-nocam">Ohne Kamera spielen – Punkte selbst eintippen</button>
+      <button type="button" class="link cw-nocam hidden" id="cw-bug">🐞 Klappt nicht? Problem melden (mit Kamerabild)</button>
+    </div>
+  </div>
 
   <!-- Eingabe-Dialog -->
   <dialog id="dlg-input">
@@ -470,7 +472,7 @@
           <li><b>Licht:</b> Am besten ist eine Dartscheiben-Beleuchtung (LED-Ring). Das Licht sollte hell und gleichmäßig sein – ohne harte Schatten, Gegenlicht oder Sonne direkt auf der Scheibe.</li>
           <li><b>Stativ:</b> Das Handy muss ganz ruhig stehen. Wackelt es, ist die Kamera kurz nicht bereit – dann wird das Bild grau. Stativ gut festziehen und nicht dagegen stoßen.</li>
           <li><b>Position:</b> Die ganze Scheibe soll gut sichtbar und möglichst groß im Bild sein, etwa 1–2 m entfernt, leicht von unten oder von der Seite.</li>
-          <li><b>Kalibrieren:</b> Hat sich das Handy verschoben, tippe auf „Scheibe neu suchen“.</li>
+          <li><b>Einrichten:</b> Hat sich das Handy stark verschoben, sucht DartScan die Scheibe von selbst neu. Sonst unter dem Kamerabild auf „Neu einrichten“ tippen.</li>
           <li><b>2. Handy:</b> Ein zweites Handy aus einem anderen Winkel macht die Erkennung noch deutlich genauer.</li>
           <li><b>Korrigieren:</b> Jede Korrektur hilft – DartScan lernt daraus und wird mit der Zeit genauer.</li>
         </ul>
@@ -572,12 +574,10 @@
 
   <dialog id="dlg-camcheck">
     <div class="dlg">
-      <h3>📷 Kamera-Check</h3>
-      <p class="muted small">Online spielst du nur mit Kamera – so bleibt es fair für alle. Starte die Kamera und richte sie auf deine Scheibe.</p>
-      <div id="cc-slot" class="cc-slot"></div>
+      <h3>📱 Kamera-Handy einrichten</h3>
+      <p class="muted small">Gespielt wird, sobald die Kamera am Handy eingerichtet ist: Am Handy das Raster prüfen und „✓ Passt“ antippen.</p>
       <p id="cc-state" class="cc-state"></p>
-      <div class="row2"><button type="button" class="btn ghost" id="cc-cancel">Abbrechen</button><button type="button" class="btn cta" id="cc-go" disabled>Weiter</button></div>
-      <p class="muted small">Laptop ohne Kamera? Unter „Geräte koppeln“ dein Handy als Kamera verbinden.</p>
+      <div class="row"><button type="button" class="btn ghost wide" id="cc-cancel">Abbrechen</button></div>
     </div>
   </dialog>
 

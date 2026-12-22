@@ -20,11 +20,11 @@ Dazu Statistik (Heatmap, Felder, Average, Doppelquote …), Konten per Google od
 | `reports.js` | Meldungen per Telegram (oder Discord/Brevo) + Übersicht `/admin/meldungen` |
 | `public/game.js` | Spiellogik X01 (Bust, Double-Out, Undo, Checkout-Vorschläge), läuft im Browser und auf dem Server |
 | `public/board.js` | Scheibengeometrie (mm), Punkteberechnung, SVG-Scheibe |
-| `public/boardfinder.js` | Findet die Scheibe über die Farbringe (Auto-Kalibrierung, Nachführen), Kameramodell |
+| `public/boardfinder.js` | Scheibensuche 3.0: findet die Scheibe über Speichen, Ringe und das Schwarz-Weiß-Muster (Einrichtung, Nachführen), Kameramodell |
 | `public/finder-worker.js` | Scheibensuche im Hintergrund (Web Worker), damit die Seite flüssig bleibt |
 | `public/detector.js` | Pfeilerkennung (Bild- und Farbvergleich, Pfeilspitze, Zoom, Pfeile-gezogen-Erkennung) |
 | `public/fuse.js` | Verrechnet die Treffer von zwei Kameras zu einem genaueren Punkt |
-| `public/app.js` | Spiel-Oberfläche, Kamera, automatische Scheibensuche, Lernpfad, Online-Client |
+| `public/app.js` | Spiel-Oberfläche, Kamera, Einrichtungs-Assistent („Kamera einrichten“), Lernpfad, Online-Client |
 | `public/link.js` | Geräte koppeln (Handy-Seite), Bildschirm-Modus, 2.-Kamera-Modus |
 | `public/bot.js` | Bot-Gegner in 5 Stärken (wirft wie ein echter Spieler mit Streuung) |
 | `public/community.js` | Club, Trophäen, Spielerprofile, Wochenturnier-Karte, „Problem melden“, Startseiten-Hinweise |
@@ -38,7 +38,39 @@ Dazu Statistik (Heatmap, Felder, Average, Doppelquote …), Konten per Google od
 | `public/scrollrail.js` | Scroll-Streifen rechts (normal wischen, ohne das Kamerabild zu berühren) |
 | `public/firebase-config.js` | **Deine Firebase-Zugangsdaten** (nicht im ZIP, bleibt bei dir) |
 | `firestore.rules` | Sicherheitsregeln für die Datenbank (in Firebase einfügen) |
-| `test/` | `npm test`: Regeln, Erkennung, Pfeile ziehen, Online, Turniere, Kopplung, 2 Kameras, Anmeldung, Lernpfad, Sprachbefehle |
+| `test/` | `npm test`: Regeln, Erkennung, Pfeile ziehen, Online, Turniere, Kopplung, 2 Kameras, Anmeldung, Lernpfad, Sprachbefehle. `npm run bench-scheibe`: Prüfstand Scheibensuche mit 60 nachgebauten Zimmern |
+
+## Neu in Version 3.0 – Kamera einrichten, komplett neu
+
+Nach vielen Meldungen („Scheibe wird nicht erkannt“, „Pfeile werden nicht gezählt“, „zeigt Bewegung, obwohl keine war“) ist die Einrichtung der Kamera von Grund auf neu gebaut.
+
+**Ablauf: erst einrichten, dann spielen**
+- Vor jedem Spiel (lokal, gegen den Bot, online, Turnier, Lernpfad) öffnet sich **„Kamera einrichten“**, solange die Kamera nicht eingerichtet ist. Mit falschem oder fehlendem Raster kommt man nicht mehr ins Spiel.
+- Nur 2 Schritte: **1. Handy hinstellen** – DartScan findet die Scheibe selbst. **2. Raster prüfen** – das Bild zoomt auf die Scheibe, man sieht klar, ob die gelben Linien auf den Drähten liegen, und tippt **„✓ Passt“**. Falsche 20: auf die echte 20 tippen oder ↺ ↻.
+- Klappt es nicht: nach ein paar Sekunden kommen konkrete Tipps und **„Scheibe selbst markieren“** (Mitte antippen, dann wird dort gesucht). Als letzte Stufe zieht man das Raster an 4 Punkten selbst auf die Scheibe (große Anfasser, Lupe, rastet an den Ringen ein).
+- Lokal geht weiterhin **„Ohne Kamera spielen“** (Punkte eintippen), online nicht.
+- Ist die Kamera eingerichtet, startet das nächste Spiel sofort ohne Assistent. **„Neu einrichten“** unter dem Kamerabild öffnet ihn jederzeit, auch mitten im Spiel (der Spielstand bleibt).
+
+**Scheibensuche 3.0**
+- Die alte Suche hat alle roten und grünen Pixel im Bild benutzt. Rote/grüne Wände, Holzschränke, Poster oder ein farbiger Surround haben sie in die Irre geführt, und sie brauchte 2–5 s.
+- Die neue Suche findet zuerst den Mittelpunkt über die 20 Speichen (Kanten im Bild „zeigen“ auf die Mitte), misst dann entlang von 96 Strahlen Triple- und Doppelring und prüft am Ende das Schwarz-Weiß-Muster der 20 Felder. Ein Raster, bei dem das Muster nicht passt, wird nie mehr angenommen.
+- Prüfstand mit 120 nachgebauten Zimmern (Schränke, farbige Wände, LED-Ring, Poster, Gegenlicht, schräge Handys, Pfeile in der Scheibe): **alte Suche 20 %**, **neue Suche 98 %** auf ±2,5 mm genau, **0 falsche Raster**. Dauer im Median **0,2 s** statt 2 s.
+- Am langsamen Handy (CPU 4× gedrosselt) dauert die Suche gut 1 s.
+
+**Pfeile werden gezählt, auch bei schwierigem Licht**
+- Bisher wurde die Scheibe als „verloren“ markiert, sobald die Farben schlecht zu erkennen waren (warmes Licht, blasse Ringe) – dann wurde gar nichts mehr gezählt. Jetzt entscheidet nur noch das Schwarz-Weiß-Muster, ob die Scheibe noch am selben Platz ist.
+- Das Nachführen verschiebt das Raster nur noch, wenn die neue Lage eindeutig besser passt.
+
+**Keine falsche „Bewegung“ mehr**
+- Helligkeitsänderungen (Lampe, Wolken, automatische Belichtung) zählen nicht mehr als Bewegung.
+- Der Lagesensor ist weniger empfindlich, und „Handy wird bewegt“ erscheint nur noch, wenn sich auch das Bild wirklich verschoben hat.
+- Wird das Handy richtig bewegt, pausiert die Erkennung, DartScan sucht die Scheibe selbst neu („Handy wurde bewegt – Scheibe neu erkannt ✓“). Klappt das nicht, erscheint **„Neu einrichten“**.
+
+**Online bei schwachem Internet**
+- Das Live-Kamerabild wird jetzt nur noch geschickt, wenn das vorige angekommen ist. Vorher haben sich bei langsamem Upload die Bilder gestaut und Würfe kamen 6 bis über 20 s verspätet an. Im Test mit sehr langsamem Upload (12 KB/s) kommen Würfe jetzt nach 0,4–0,6 s an, das Live-Bild läuft weiter.
+
+**Für die Kopplung**
+- Ist ein Handy als Kamera gekoppelt, richtet man die Kamera direkt am Handy ein. Der Laptop/Fernseher zeigt so lange „Kamera wird am Handy eingerichtet …“.
 
 ## Neu in Version 2.9.9 – Aufgabe-Siege zählen nicht mehr als Finish
 
@@ -356,24 +388,23 @@ Die Firebase-Werte aus Schritt 2 sind nicht geheim, sie dürfen öffentlich auf 
 
 ## So stellst du das Handy auf
 
-- Stell das Handy **seitlich oder schräg unterhalb** der Scheibe auf, z. B. auf ein Stativ 40–80 cm daneben. Frontal von vorne ist ungünstig, weil man die Pfeile dann nicht von der Seite sieht.
-- Tippe auf **„⤢ Scheibe“**, dann zoomt die Kamera so, dass die Scheibe das Bild ausfüllt. Mehr Pixel pro Feld bedeuten eine genauere Erkennung. Du kannst auch mit zwei Fingern zoomen und mit einem Finger verschieben.
+- Stell das Handy **1–2 m vor die Scheibe**, am besten etwas unterhalb oder leicht seitlich (z. B. auf ein Stativ). Die **ganze Scheibe** muss im Bild sein.
 - Sorge für **gleichmäßiges Licht**, etwa einen LED-Ring.
-- Leichtes Verrutschen ist **kein Problem mehr** (siehe unten).
+- Nimm die normale Hauptkamera (1×), nicht die Weitwinkel-Kamera.
 
-## Kalibrieren – automatisch
+## Kamera einrichten
 
-Sobald die Kamera läuft, sucht die Seite die Scheibe selbst über die roten und grünen Ringe, ganz ohne Knopf, und legt ein gelbes Raster darüber.
-- Unter **Kamera einrichten**: Steht die **20** nicht oben, tippst du auf die echte 20, dann dreht sich das Raster. **Fertig** schließt die Einrichtung.
-- Findet die Automatik die Scheibe gar nicht (z. B. bei schlechtem Licht), gibt es nur dort **Manuell**: die 4 Punkte am äußeren Doppelring antippen (20, 6, 3, 11). Die Punkte rasten automatisch an den Ringen ein.
-- Im Spiel und im Lernpfad gibt es nur **Scheibe neu suchen**.
+Vor dem ersten Spiel öffnet sich der Assistent **„Kamera einrichten“**:
+1. **Hinstellen:** DartScan sucht die Scheibe selbst, meist in unter einer Sekunde.
+2. **Prüfen:** Das Bild zoomt auf die Scheibe. Liegen die gelben Linien auf den Drähten und steht die 20 richtig, tippst du **„✓ Passt“**. Steht die 20 falsch: auf die echte 20 tippen oder ↺ ↻. Liegt das Raster daneben: **„Anpassen“** und die 4 Punkte ziehen.
+- Findet DartScan die Scheibe nicht, erscheinen Tipps und **„Scheibe selbst markieren“**: Mitte antippen, dann wird dort gesucht. Klappt auch das nicht, ziehst du das Raster selbst auf die Scheibe (Lupe, rastet an den Ringen ein).
+- Erst danach geht es ins Spiel. **„Neu einrichten“** unter dem Kamerabild öffnet den Assistenten jederzeit wieder.
 
 ## Automatisches Nachführen
 
-Die Seite prüft laufend anhand der Farbringe, ob die Scheibe noch dort ist, wo sie sein sollte.
-Verrutscht das Handy, auch wenn ein Pfeil beim Einschlag dagegen stößt, schiebt sie das Raster automatisch nach.
-Bereits gezählte Pfeile bleiben dabei richtig. In den Tests klappt das bei Verschiebungen von 2 bis über 25 Pixel.
-Wird die Scheibe gar nicht mehr gefunden (Handy umgefallen, verdeckt), pausiert die Erkennung, bis die Scheibe wieder sichtbar ist.
+Die Seite prüft laufend, ob die Scheibe noch dort ist, wo sie sein sollte.
+Verrutscht das Handy ein wenig, auch wenn ein Pfeil beim Einschlag dagegen stößt, schiebt sie das Raster automatisch nach. Bereits gezählte Pfeile bleiben dabei richtig.
+Wird das Handy richtig bewegt (das Schwarz-Weiß-Muster passt nicht mehr), pausiert die Erkennung und DartScan sucht die Scheibe selbst neu. Klappt das nicht, erscheint „Neu einrichten“.
 
 ## Zoom
 
@@ -397,7 +428,7 @@ Wird die Scheibe gar nicht mehr gefunden (Handy umgefallen, verdeckt), pausiert 
 - **0 Fehlalarme**.
 - Liegt der Treffer nur 0,3–2,5 mm neben einem Draht, sind es je nach Kameraposition 73–82 %. Die letzten 1–2 mm einer Stahlspitze über einem gleichfarbigen Draht sind für eine einzelne Kamera schlicht nicht sichtbar.
 
-**Genauigkeitsanzeige:** Nach dem Kalibrieren zeigt die App, wie genau diese Kameraposition messen kann. Das hängt von Blickwinkel, Abstand und Zoom ab. Bei „grob“ oder „ok“ gibt sie einen konkreten Tipp.
+**Genauigkeitsanzeige:** Nach dem Einrichten zeigt die App, wie genau diese Kameraposition messen kann. Das hängt von Blickwinkel, Abstand und Zoom ab. Bei „grob“ oder „ok“ gibt sie einen konkreten Tipp.
 - Ein Blickwinkel von 30–50° zur Scheibe ist ideal.
 - Sehr flach von der Seite (über 55°) wird es ungenau.
 
